@@ -1,0 +1,120 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Create Server — Hatchery</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><a href="/">Hatchery</a></h1>
+    </div>
+  </header>
+
+  <main>
+    <div id="create-error" class="banner banner-error hidden"></div>
+
+    <!-- Step 1: Select an Egg -->
+    <section class="card" id="step-egg">
+      <div class="section-head">
+        <h2>Step 1 — Select an Egg</h2>
+        <div class="toolbar-group">
+          <a href="/?tab=eggs" class="btn btn-sm">Manage Eggs</a>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th>Egg</th>
+              <th>Description</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="egg-list">
+            <tr><td colspan="3" class="empty-cell">Loading eggs...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Step 2: Configure Server & Variables -->
+    <section class="card hidden" id="step-config">
+      <div class="section-head">
+        <div>
+          <h2>Step 2 — Configure Server</h2>
+          <div class="muted text-sm mt-xs">
+            Egg: <strong id="selected-egg-name"></strong> (<span id="selected-egg-id" class="mono"></span>)
+            — <span id="selected-egg-desc"></span>
+          </div>
+        </div>
+        <button id="change-egg-btn" type="button" class="btn-sm">Change Egg</button>
+      </div>
+
+      <form id="create-form">
+        <div id="autofill-section" class="autofill-box hidden">
+          <div id="autofill-label" class="section-label">Auto-Fill</div>
+          <div class="row-flex mt-xs">
+            <input id="autofill-input" type="text" class="flex-1">
+            <button id="autofill-btn" type="button" class="btn-sm btn-primary">Auto-fill</button>
+          </div>
+          <span id="autofill-status" class="help"></span>
+        </div>
+
+        <div class="form-grid">
+          <div class="field">
+            <label for="create-id">Server ID *</label>
+            <input id="create-id" type="text" required pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" placeholder="atm10">
+            <span class="help">Lowercase letters, digits, hyphens (`[a-z0-9][a-z0-9-]*`).</span>
+          </div>
+
+          <div class="field">
+            <label for="create-name">Display Name</label>
+            <input id="create-name" type="text" placeholder="All The Mods 10">
+            <span class="help">Optional friendly name (defaults to ID).</span>
+          </div>
+
+          <div class="field">
+            <label for="create-dir">Host Directory * (required absolute path)</label>
+            <input id="create-dir" type="text" required placeholder="/srv/games/atm10">
+            <span class="help">Absolute host path mounted at `/home/container` (auto-filled from Server ID).</span>
+          </div>
+
+          <div class="field">
+            <label for="create-image">Docker Image *</label>
+            <select id="create-image" required></select>
+            <span class="help">Container image from the selected egg.</span>
+          </div>
+
+          <div class="field">
+            <label for="create-memory">Memory (MB) *</label>
+            <input id="create-memory" type="number" min="0" step="1" value="4096" required>
+            <span class="help">Container memory limit and `SERVER_MEMORY`.</span>
+          </div>
+
+          <div class="field">
+            <label for="create-ports">Ports</label>
+            <input id="create-ports" type="text" value="25565" placeholder="25565">
+            <span class="help">Comma-separated ports to publish (TCP &amp; UDP).</span>
+          </div>
+        </div>
+
+        <div id="create-vars-section" class="vars-section hidden">
+          <div class="section-label">Egg Variables</div>
+          <div id="create-vars" class="vars-grid"></div>
+        </div>
+
+        <div class="form-actions">
+          <button id="create-submit" type="submit" class="btn-primary">Create Server</button>
+          <span id="create-busy" class="muted hidden">Creating...</span>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/create.js"></script>
+</body>
+</html>

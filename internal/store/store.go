@@ -1,0 +1,270 @@
+package store
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// ErrNotFound is returned when a server or egg does not exist.
+var ErrNotFound = errors.New("not found")
+
+// Server describes a managed game server stored in SQLite.
+type Server struct {
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Egg       string            `json:"egg"`
+	Image     string            `json:"image"`
+	Dir       string            `json:"dir"`
+	MemoryMB  int               `json:"memory_mb"`
+	Ports     []int             `json:"ports"`
+	Vars      map[string]string `json:"vars"`
+	Startup   string            `json:"startup"`
+	StopCmd   string            `json:"stop_cmd"`
+	State     string            `json:"state"` // not_installed | installing | installed | install_failed
+	CreatedAt time.Time         `json:"created_at"`
+}
+
+// RawEgg holds an egg's ID and raw JSON payload stored in SQLite.
+type RawEgg struct {
+	ID  string
+	Raw []byte
+}
+
+// Store persists servers, eggs, and install logs in a single SQLite database file.
+type Store struct {
+	db *sql.DB
+}
+
+// New opens (or creates) the SQLite database at dbPath and initializes tables.
+func New(dbPath string) (*Store, error) {
+	dbPath = filepath.Clean(dbPath)
+	if dir := filepath.Dir(dbPath); dir != "" && dir != "." {
+		if err := os.MkdirAll(dir, 0o755); err != nil {
+			return nil, fmt.Errorf("create db dir: %w", err)
+		}
+	}
+
+	db, err := sql.Open("sqlite", dbPath)
+	if err != nil {
+		return nil, fmt.Errorf("open sqlite: %w", err)
+	}
+	db.SetMaxOpenConns(1)
+
+	pragmas := []string{
+		`PRAGMA journal_mode=DELETE;`,
+		`PRAGMA busy_timeout=5000;`,
+	}
+	for _, p := range pragmas {
+		if _, err := db.Exec(p); err != nil {
+			_ = db.Close()
+			return nil, fmt.Errorf("sqlite pragma %q: %w", p, err)
+		}
+	}
+
+	schema := `
+CREATE TABLE IF NOT EXISTS servers (
+	id TEXT PRIMARY KEY,
+	data TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS eggs (
+	id TEXT PRIMARY KEY,
+	raw TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS install_logs (
+	server_id TEXT PRIMARY KEY,
+	content TEXT NOT NULL DEFAULT ''
+);`
+	if _, err := db.Exec(schema); err != nil {
+		_ = db.Close()
+		return nil, fmt.Errorf("init schema: %w", err)
+	}
+	return &Store{db: db}, nil
+}
+
+// Close closes the underlying SQLite database.
+func (s *Store) Close() error {
+	return s.db.Close()
+}
+
+// --- Servers ---
+
+// List returns all saved servers sorted by ID.
+func (s *Store) List() ([]Server, error) {
+	rows, err := s.db.Query(`SELECT data FROM servers ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	servers := make([]Server, 0)
+	for rows.Next() {
+		var raw string
+		if err := rows.Scan(&raw); err != nil {
+			return nil, err
+		}
+		var srv Server
+		if err := json.Unmarshal([]byte(raw), &srv); err != nil {
+			return nil, fmt.Errorf("parse server manifest: %w", err)
+		}
+		servers = append(servers, srv)
+	}
+	return servers, rows.Err()
+}
+
+// Get loads a single server by ID.
+func (s *Store) Get(id string) (Server, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT data FROM servers WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Server{}, ErrNotFound
+	}
+	if err != nil {
+		return Server{}, err
+	}
+	var srv Server
+	if err := json.Unmarshal([]byte(raw), &srv); err != nil {
+		return Server{}, fmt.Errorf("parse server %q: %w", id, err)
+	}
+	return srv, nil
+}
+
+// Save inserts or updates a server manifest.
+func (s *Store) Save(srv Server) error {
+	data, err := json.Marshal(srv)
+	if err != nil {
+		return err
+	}
+	_, err = s.db.Exec(
+		`INSERT INTO servers (id, data) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET data = excluded.data`,
+		srv.ID, string(data),
+	)
+	return err
+}
+
+// Delete removes a server and its install log from the database.
+func (s *Store) Delete(id string) error {
+	res, err := s.db.Exec(`DELETE FROM servers WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	_, _ = s.db.Exec(`DELETE FROM install_logs WHERE server_id = ?`, id)
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Eggs ---
+
+// ListEggs returns all stored eggs sorted by ID.
+func (s *Store) ListEggs() ([]RawEgg, error) {
+	rows, err := s.db.Query(`SELECT id, raw FROM eggs ORDER BY id ASC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	out := make([]RawEgg, 0)
+	for rows.Next() {
+		var id, raw string
+		if err := rows.Scan(&id, &raw); err != nil {
+			return nil, err
+		}
+		out = append(out, RawEgg{ID: id, Raw: []byte(raw)})
+	}
+	return out, rows.Err()
+}
+
+// GetEgg returns the raw JSON for a single egg by ID.
+func (s *Store) GetEgg(id string) ([]byte, error) {
+	var raw string
+	err := s.db.QueryRow(`SELECT raw FROM eggs WHERE id = ?`, id).Scan(&raw)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return []byte(raw), nil
+}
+
+// SaveEgg inserts or replaces an egg JSON by ID.
+func (s *Store) SaveEgg(id string, raw []byte) error {
+	_, err := s.db.Exec(
+		`INSERT INTO eggs (id, raw) VALUES (?, ?) ON CONFLICT(id) DO UPDATE SET raw = excluded.raw`,
+		id, string(raw),
+	)
+	return err
+}
+
+// DeleteEgg removes an egg by ID.
+func (s *Store) DeleteEgg(id string) error {
+	res, err := s.db.Exec(`DELETE FROM eggs WHERE id = ?`, id)
+	if err != nil {
+		return err
+	}
+	n, _ := res.RowsAffected()
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
+}
+
+// --- Install Logs ---
+
+// ResetInstallLog clears (or creates) a server's install log entry.
+func (s *Store) ResetInstallLog(serverID string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO install_logs (server_id, content) VALUES (?, '') ON CONFLICT(server_id) DO UPDATE SET content = ''`,
+		serverID,
+	)
+	return err
+}
+
+// AppendInstallLog appends text to a server's install log.
+func (s *Store) AppendInstallLog(serverID, text string) error {
+	_, err := s.db.Exec(
+		`INSERT INTO install_logs (server_id, content) VALUES (?, ?) ON CONFLICT(server_id) DO UPDATE SET content = content || excluded.content`,
+		serverID, text,
+	)
+	return err
+}
+
+// GetInstallLog returns a server's stored install log (empty string if none).
+func (s *Store) GetInstallLog(serverID string) (string, error) {
+	var content string
+	err := s.db.QueryRow(`SELECT content FROM install_logs WHERE server_id = ?`, serverID).Scan(&content)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", nil
+	}
+	return content, err
+}
+
+type installLogWriter struct {
+	st       *Store
+	serverID string
+}
+
+func (w *installLogWriter) Write(p []byte) (int, error) {
+	if len(p) == 0 {
+		return 0, nil
+	}
+	if err := w.st.AppendInstallLog(w.serverID, string(p)); err != nil {
+		return 0, err
+	}
+	return len(p), nil
+}
+
+// NewInstallLogWriter returns an io.Writer that streams install output directly into SQLite.
+func (s *Store) NewInstallLogWriter(serverID string) io.Writer {
+	return &installLogWriter{st: s, serverID: serverID}
+}

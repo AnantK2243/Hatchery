@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Hatchery</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><a href="/">Hatchery</a></h1>
+    </div>
+  </header>
+
+  <main>
+    <div id="global-error" class="banner banner-error hidden"></div>
+
+    <section class="card">
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="servers">Servers</button>
+        <button type="button" class="tab-btn" data-tab="eggs">Eggs</button>
+      </div>
+
+      <!-- Servers Tab -->
+      <div id="tab-servers">
+        <div class="toolbar">
+          <div class="toolbar-group"></div>
+          <div class="toolbar-group">
+            <a id="create-server-btn" href="/create.html" class="btn btn-sm btn-primary" title="Create Server">Create Server</a>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Name / ID</th>
+                <th>Egg</th>
+                <th>Install Dir</th>
+                <th>Ports</th>
+                <th>State</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="servers-tbody">
+              <tr><td colspan="6" class="empty-cell">Loading servers...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- Eggs Tab -->
+      <div id="tab-eggs" class="hidden">
+        <div class="toolbar">
+          <div class="toolbar-group"></div>
+          <div class="toolbar-group">
+            <input id="egg-upload-input" type="file" accept=".json,application/json" class="hidden">
+            <button id="egg-new-btn" type="button" class="btn-sm" title="Create Custom Egg">New Egg</button>
+            <button id="egg-upload-btn" type="button" class="btn-sm btn-primary" title="Upload Egg (.json)">Upload Egg</button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Egg</th>
+                <th>Description</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="eggs-tbody">
+              <tr><td colspan="3" class="empty-cell">Loading eggs...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="egg-editor" class="editor-panel hidden">
+          <div class="toolbar">
+            <div class="toolbar-group">
+              <strong id="egg-editor-title">Edit Egg</strong>
+              <input id="egg-editor-id" type="text" placeholder="custom-egg (optional)" class="mono w-220 hidden">
+            </div>
+            <div class="toolbar-group">
+              <button id="egg-editor-save" type="button" class="btn-sm btn-primary" title="Save Egg"></button>
+              <button id="egg-editor-close" type="button" class="btn-icon" title="Close" aria-label="Close"></button>
+            </div>
+          </div>
+          <textarea id="egg-editor-json" spellcheck="false"></textarea>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Delete Server Modal -->
+  <div id="delete-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Delete Server</h3>
+      <p class="mb-sm">Delete server <strong id="delete-modal-name" class="mono"></strong>?</p>
+      <p class="muted text-sm">Stops and removes its Docker container and manifest.</p>
+      <label class="modal-check">
+        <input id="delete-modal-files" type="checkbox">
+        <span>Also delete host directory <code id="delete-modal-dir" class="mono"></code> from disk (irreversible)</span>
+      </label>
+      <div class="modal-actions">
+        <button id="delete-modal-cancel" type="button">Cancel</button>
+        <button id="delete-modal-confirm" type="button" class="btn-danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/index.js"></script>
+</body>
+</html>

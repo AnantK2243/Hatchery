@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Server — Hatchery</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><a href="/">Hatchery</a></h1>
+    </div>
+  </header>
+
+  <main>
+    <div id="global-error" class="banner banner-error hidden"></div>
+
+    <section class="card">
+      <div class="section-head">
+        <div>
+          <h2 id="server-title">Loading...</h2>
+          <div id="server-meta" class="muted mono text-sm mt-xs"></div>
+        </div>
+        <div class="toolbar-group">
+          <span id="server-state-badge" class="badge"></span>
+          <button id="btn-start" type="button" class="btn-icon" data-action="start" title="Start" aria-label="Start"></button>
+          <button id="btn-stop" type="button" class="btn-icon" data-action="stop" title="Stop" aria-label="Stop"></button>
+          <button id="btn-restart" type="button" class="btn-icon" data-action="restart" title="Restart" aria-label="Restart"></button>
+          <button id="install-action-btn" type="button" class="btn-icon" data-action="reinstall" title="Reinstall" aria-label="Reinstall"></button>
+          <button id="btn-delete" type="button" class="btn-icon btn-danger" data-action="delete" title="Delete" aria-label="Delete"></button>
+        </div>
+      </div>
+
+      <div class="tabs">
+        <button type="button" class="tab-btn active" data-tab="console">Console</button>
+        <button type="button" class="tab-btn" data-tab="files">Files</button>
+        <button type="button" class="tab-btn" data-tab="settings">Settings</button>
+        <button type="button" class="tab-btn" data-tab="install-log">Install Log</button>
+      </div>
+
+      <!-- Console Tab -->
+      <div id="tab-console">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <span id="ws-status" class="badge">disconnected</span>
+          </div>
+        </div>
+        <div id="console-output" class="console-box"></div>
+        <form id="console-form" class="console-input-row">
+          <input id="console-input" type="text" placeholder="Type a server command (e.g. help, list, stop)..." autocomplete="off">
+          <button id="console-send-btn" type="submit" class="btn-icon btn-primary" title="Send command" aria-label="Send command"></button>
+        </form>
+      </div>
+
+      <!-- Files Tab -->
+      <div id="tab-files" class="hidden">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <button id="files-up-btn" type="button" class="btn-icon" title="Up one folder" aria-label="Up one folder"></button>
+            <button id="files-refresh-btn" type="button" class="btn-icon" title="Refresh" aria-label="Refresh"></button>
+            <div id="files-breadcrumb" class="breadcrumb"></div>
+          </div>
+          <div class="toolbar-group">
+            <input id="files-upload-input" type="file" multiple class="hidden">
+            <input id="folder-upload-input" type="file" webkitdirectory multiple class="hidden">
+            <button id="files-upload-btn" type="button" class="btn-sm btn-primary" title="Upload files"></button>
+            <button id="folder-upload-btn" type="button" class="btn-sm" title="Upload folder"></button>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table class="files-table">
+            <thead>
+              <tr>
+                <th>Name</th>
+                <th class="col-size">Size</th>
+                <th class="col-mod">Modified</th>
+                <th class="col-actions">Actions</th>
+              </tr>
+            </thead>
+            <tbody id="files-tbody">
+              <tr><td colspan="4" class="empty-cell">Loading files...</td></tr>
+            </tbody>
+          </table>
+        </div>
+
+        <div id="file-editor" class="editor-panel hidden">
+          <div class="toolbar">
+            <div>
+              <strong>Editing:</strong>
+              <span id="editor-path" class="mono"></span>
+            </div>
+            <div class="toolbar-group">
+              <button id="editor-save-btn" type="button" class="btn-sm btn-primary" title="Save"></button>
+              <button id="editor-close-btn" type="button" class="btn-icon" title="Close" aria-label="Close"></button>
+            </div>
+          </div>
+          <textarea id="editor-textarea" spellcheck="false"></textarea>
+        </div>
+      </div>
+
+      <!-- Settings Tab -->
+      <div id="tab-settings" class="hidden">
+        <form id="settings-form">
+          <div class="form-grid">
+            <div class="field">
+              <label for="set-name">Display Name</label>
+              <input id="set-name" type="text">
+            </div>
+
+            <div class="field">
+              <label for="set-image">Docker Image *</label>
+              <select id="set-image" required></select>
+              <span class="help">Applied on next Start / Restart.</span>
+            </div>
+
+            <div class="field">
+              <label for="set-memory">Memory (MB) *</label>
+              <input id="set-memory" type="number" min="0" step="1" required>
+              <span class="help">Container memory limit and `SERVER_MEMORY`.</span>
+            </div>
+
+            <div class="field">
+              <label for="set-ports">Ports</label>
+              <input id="set-ports" type="text" placeholder="25565">
+              <span class="help">Comma-separated ports to publish (TCP &amp; UDP).</span>
+            </div>
+
+            <div class="field">
+              <label for="set-stop">Stop Command</label>
+              <input id="set-stop" type="text" class="mono" placeholder="stop">
+              <span class="help">Sent to stdin on Stop (or `^C` for SIGINT).</span>
+            </div>
+          </div>
+
+          <div class="field mt-sm">
+            <label for="set-startup">Startup Command</label>
+            <input id="set-startup" type="text" class="mono">
+            <span class="help">Supports `{{VAR}}` placeholders rendered at Start.</span>
+          </div>
+
+          <div id="set-vars-section" class="vars-section hidden">
+            <div class="section-label">Egg Variables</div>
+            <div id="set-vars" class="vars-grid"></div>
+          </div>
+
+          <div class="form-actions">
+            <button id="set-save-btn" type="submit" class="btn-primary">Save Settings</button>
+            <button id="set-save-restart-btn" type="button">Save &amp; Restart</button>
+            <span class="muted text-sm">Use Reinstall to re-run the install script with updated variables.</span>
+          </div>
+        </form>
+      </div>
+
+      <!-- Install Log Tab -->
+      <div id="tab-install-log" class="hidden">
+        <div class="toolbar">
+          <div class="toolbar-group">
+            <button id="install-log-refresh-btn" type="button" class="btn-icon" title="Refresh" aria-label="Refresh"></button>
+            <span id="install-log-status" class="muted text-sm"></span>
+          </div>
+        </div>
+        <pre id="install-log-pre" class="log-pre"></pre>
+      </div>
+    </section>
+  </main>
+
+  <!-- Delete Server Modal -->
+  <div id="delete-modal" class="modal-backdrop hidden">
+    <div class="modal">
+      <h3>Delete Server</h3>
+      <p class="mb-sm">Delete server <strong id="delete-modal-name" class="mono"></strong>?</p>
+      <p class="muted text-sm">Stops and removes its Docker container and manifest.</p>
+      <label class="modal-check">
+        <input id="delete-modal-files" type="checkbox">
+        <span>Also delete host directory <code id="delete-modal-dir" class="mono"></code> from disk (irreversible)</span>
+      </label>
+      <div class="modal-actions">
+        <button id="delete-modal-cancel" type="button">Cancel</button>
+        <button id="delete-modal-confirm" type="button" class="btn-danger">Delete</button>
+      </div>
+    </div>
+  </div>
+
+  <script src="/common.js"></script>
+  <script src="/server.js"></script>
+</body>
+</html>
