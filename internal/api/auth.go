@@ -122,7 +122,7 @@ func (a *API) isAuthenticated(r *http.Request) bool {
 func (a *API) RequireAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		p := r.URL.Path
-		if p == "/login.html" || p == "/js/login.js" || p == "/css/style.css" || p == "/js/common.js" || strings.HasPrefix(p, "/api/auth/") {
+		if p == "/login.html" || p == "/js/login.js" || p == "/css/style.css" || p == "/js/common.js" || p == "/favicon.svg" || strings.HasPrefix(p, "/api/auth/") {
 			next.ServeHTTP(w, r)
 			return
 		}
