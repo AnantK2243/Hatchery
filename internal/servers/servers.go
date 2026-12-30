@@ -49,24 +49,26 @@ type Manager struct {
 
 // CreateReq is the payload for creating a new server.
 type CreateReq struct {
-	ID       string            `json:"id"`
-	Name     string            `json:"name"`
-	Egg      string            `json:"egg"`
-	Image    string            `json:"image"`
-	MemoryMB int               `json:"memory_mb"`
-	Ports    []int             `json:"ports"`
-	Vars     map[string]string `json:"vars"`
+	ID        string            `json:"id"`
+	Name      string            `json:"name"`
+	Egg       string            `json:"egg"`
+	Image     string            `json:"image"`
+	MemoryMB  int               `json:"memory_mb"`
+	Ports     []int             `json:"ports"`
+	AutoStart bool              `json:"auto_start"`
+	Vars      map[string]string `json:"vars"`
 }
 
 // UpdateReq is the payload for updating editable server settings.
 type UpdateReq struct {
-	Name     string            `json:"name"`
-	Image    string            `json:"image"`
-	MemoryMB int               `json:"memory_mb"`
-	Ports    []int             `json:"ports"`
-	Startup  string            `json:"startup"`
-	StopCmd  string            `json:"stop_cmd"`
-	Vars     map[string]string `json:"vars"`
+	Name      string            `json:"name"`
+	Image     string            `json:"image"`
+	MemoryMB  int               `json:"memory_mb"`
+	Ports     []int             `json:"ports"`
+	Startup   string            `json:"startup"`
+	StopCmd   string            `json:"stop_cmd"`
+	AutoStart bool              `json:"auto_start"`
+	Vars      map[string]string `json:"vars"`
 }
 
 // View combines a persisted manifest with live Docker container status.
@@ -107,6 +109,25 @@ func (m *Manager) StartWatcher(ctx context.Context) {
 		}
 		m.broadcast(StatusEvent{ID: ev.ServerID, Status: ev.Status, State: state})
 	})
+}
+
+// AutoStartAll starts all installed servers marked with auto_start in the background.
+func (m *Manager) AutoStartAll(ctx context.Context) {
+	list, err := m.st.List()
+	if err != nil {
+		log.Printf("autostart: list servers: %v", err)
+		return
+	}
+	for _, srv := range list {
+		if !srv.AutoStart || srv.State != "installed" {
+			continue
+		}
+		go func(id string) {
+			if err := m.Start(ctx, id); err != nil {
+				log.Printf("autostart %s: %v", id, err)
+			}
+		}(srv.ID)
+	}
 }
 
 // Subscribe registers a channel for live StatusEvents and returns an unsubscribe function.
@@ -214,6 +235,7 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, erro
 		Vars:      vars,
 		Startup:   eg.Startup,
 		StopCmd:   eg.Config.Stop,
+		AutoStart: req.AutoStart,
 		State:     "not_installed",
 		CreatedAt: time.Now().UTC(),
 	}
@@ -247,6 +269,7 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateReq) (store.S
 	srv.Ports = req.Ports
 	srv.Startup = req.Startup
 	srv.StopCmd = req.StopCmd
+	srv.AutoStart = req.AutoStart
 	srv.Vars = req.Vars
 
 	if err := m.st.Save(srv); err != nil {
@@ -414,6 +437,15 @@ func (m *Manager) Stop(ctx context.Context, id string) error {
 		return err
 	}
 	return m.d.Stop(ctx, srv.ID, srv.StopCmd, stopTimeout)
+}
+
+// Kill immediately force-stops the server container with SIGKILL.
+func (m *Manager) Kill(ctx context.Context, id string) error {
+	srv, err := m.st.Get(id)
+	if err != nil {
+		return err
+	}
+	return m.d.Kill(ctx, srv.ID)
 }
 
 // Restart stops then starts the server container.

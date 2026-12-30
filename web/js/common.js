@@ -87,6 +87,7 @@
   const icons = {
     play: svg('<polygon points="6 4 20 12 6 20 6 4"/>'),
     stop: svg('<rect x="5" y="5" width="14" height="14" rx="1"/>'),
+    kill: svg('<polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>'),
     restart: svg('<path d="M21 12a9 9 0 1 1-2.64-6.36"/><polyline points="21 3 21 9 15 9"/>'),
     trash: svg('<polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/><path d="M9 6V4a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v2"/>'),
     download: svg('<path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="7 10 12 15 17 10"/><line x1="12" y1="15" x2="12" y2="3"/>'),

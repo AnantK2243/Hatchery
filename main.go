@@ -55,6 +55,7 @@ func main() {
 
 	mgr := servers.New(st, d)
 	mgr.StartWatcher(context.Background())
+	mgr.AutoStartAll(context.Background())
 	a := api.New(mgr, st, d)
 
 	mux := http.NewServeMux()

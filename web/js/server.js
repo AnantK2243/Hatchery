@@ -42,6 +42,7 @@
   const serverMeta = $('server-meta');
   const stateBadge = $('server-state-badge');
   const powerBtn = $('btn-power');
+  const killBtn = $('btn-kill');
   const restartBtn = $('btn-restart');
   const installBtn = $('install-action-btn');
   const tabButtons = document.querySelectorAll('.tab-btn[data-tab]');
@@ -70,6 +71,7 @@
   const setPorts = $('set-ports');
   const setStop = $('set-stop');
   const setStartup = $('set-startup');
+  const setAutoStart = $('set-autostart');
   const setVarsSection = $('set-vars-section');
   const setVars = $('set-vars');
   const setSaveBtn = $('set-save-btn');
@@ -85,6 +87,7 @@
 
   // Wire static icons
   powerBtn.innerHTML = icons.play;
+  killBtn.innerHTML = icons.kill;
   restartBtn.innerHTML = icons.restart;
   installBtn.innerHTML = icons.download;
   $('btn-delete').innerHTML = icons.trash;
@@ -114,6 +117,7 @@
     powerBtn.title = running ? 'Stop' : 'Start';
     powerBtn.setAttribute('aria-label', running ? 'Stop' : 'Start');
     powerBtn.disabled = !running && !installed;
+    killBtn.disabled = !running;
     restartBtn.disabled = !running;
 
     const label = server && server.state === 'not_installed' ? 'Install' : 'Reinstall';
@@ -155,6 +159,9 @@
         deleteModalFiles.checked = false;
         deleteModal.classList.remove('hidden');
         return;
+      }
+      if (action === 'kill') {
+        if (!confirm(`Force stop "${serverId}"? This kills the process immediately without saving.`)) return;
       }
       if (action === 'reinstall' && server && server.state !== 'not_installed') {
         if (!confirm(`Reinstall "${serverId}"? This stops the server and re-runs the egg install script.`)) return;
@@ -712,6 +719,7 @@
     setPorts.value = Array.isArray(server.ports) ? server.ports.join(', ') : '';
     setStop.value = server.stop_cmd || '';
     setStartup.value = server.startup || '';
+    setAutoStart.checked = !!server.auto_start;
 
     setImage.innerHTML = '';
     const seen = new Set();
@@ -775,6 +783,7 @@
       ports: parsePorts(setPorts.value),
       stop_cmd: setStop.value,
       startup: setStartup.value,
+      auto_start: setAutoStart.checked,
       vars
     };
 

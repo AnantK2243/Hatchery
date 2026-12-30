@@ -320,6 +320,15 @@ func (c *Client) Stop(ctx context.Context, id, stopCmd string, timeout time.Dura
 	return err
 }
 
+// Kill immediately force-stops a running server container with SIGKILL.
+func (c *Client) Kill(ctx context.Context, id string) error {
+	err := c.cli.ContainerKill(ctx, Name(id), "SIGKILL")
+	if err != nil && !client.IsErrNotFound(err) {
+		return err
+	}
+	return nil
+}
+
 // Remove force-removes a server container, ignoring not-found errors.
 func (c *Client) Remove(ctx context.Context, id string) error {
 	err := c.cli.ContainerRemove(ctx, Name(id), container.RemoveOptions{Force: true})

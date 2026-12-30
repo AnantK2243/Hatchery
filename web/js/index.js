@@ -111,6 +111,7 @@
           <td>
             <div class="actions-cell">
               <button type="button" class="btn-icon ${running ? 'btn-danger' : 'btn-ok'}" data-action="${running ? 'stop' : 'start'}" data-id="${id}" title="${running ? 'Stop' : 'Start'}" aria-label="${running ? 'Stop' : 'Start'}"${!running && !installed ? ' disabled' : ''}>${running ? icons.stop : icons.play}</button>
+              <button type="button" class="btn-icon btn-danger" data-action="kill" data-id="${id}" title="Force Stop" aria-label="Force Stop"${running ? '' : ' disabled'}>${icons.kill}</button>
               <button type="button" class="btn-icon" data-action="restart" data-id="${id}" title="Restart" aria-label="Restart"${running ? '' : ' disabled'}>${icons.restart}</button>
               <button type="button" class="btn-icon btn-danger" data-action="delete" data-id="${id}" title="Delete" aria-label="Delete">${icons.trash}</button>
             </div>
@@ -143,6 +144,10 @@
       deleteModalFiles.checked = false;
       deleteModal.classList.remove('hidden');
       return;
+    }
+
+    if (action === 'kill') {
+      if (!confirm(`Force stop "${id}"? This kills the process immediately without saving.`)) return;
     }
 
     btn.disabled = true;
@@ -319,6 +324,10 @@
 
     const id = btn.dataset.deleteEgg;
     if (!confirm(`Delete egg "${id}.json"? Existing servers are unaffected.`)) return;
+    if (action === 'kill') {
+      if (!confirm(`Force stop "${id}"? This kills the process immediately without saving.`)) return;
+    }
+
     btn.disabled = true;
     showError(globalError, '');
     try {

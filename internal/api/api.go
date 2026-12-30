@@ -50,6 +50,7 @@ func (a *API) Routes(mux *http.ServeMux) {
 	mux.HandleFunc("DELETE /api/servers/{id}", a.deleteServer)
 	mux.HandleFunc("POST /api/servers/{id}/start", a.startServer)
 	mux.HandleFunc("POST /api/servers/{id}/stop", a.stopServer)
+	mux.HandleFunc("POST /api/servers/{id}/kill", a.killServer)
 	mux.HandleFunc("POST /api/servers/{id}/restart", a.restartServer)
 	mux.HandleFunc("POST /api/servers/{id}/reinstall", a.reinstallServer)
 	mux.HandleFunc("GET /api/servers/{id}/install-log", a.getInstallLog)
@@ -273,6 +274,14 @@ func (a *API) startServer(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) stopServer(w http.ResponseWriter, r *http.Request) {
 	if err := a.m.Stop(r.Context(), r.PathValue("id")); err != nil {
+		handleErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
+}
+
+func (a *API) killServer(w http.ResponseWriter, r *http.Request) {
+	if err := a.m.Kill(r.Context(), r.PathValue("id")); err != nil {
 		handleErr(w, err)
 		return
 	}

@@ -28,6 +28,7 @@ type Server struct {
 	Vars      map[string]string `json:"vars"`
 	Startup   string            `json:"startup"`
 	StopCmd   string            `json:"stop_cmd"`
+	AutoStart bool              `json:"auto_start,omitempty"`
 	State     string            `json:"state"` // not_installed | installing | installed | install_failed
 	CreatedAt time.Time         `json:"created_at"`
 }

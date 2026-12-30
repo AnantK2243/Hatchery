@@ -20,6 +20,7 @@
   const createImage = $('create-image');
   const createMemory = $('create-memory');
   const createPorts = $('create-ports');
+  const createAutoStart = $('create-autostart');
   const createVarsSection = $('create-vars-section');
   const createVars = $('create-vars');
   const createSubmit = $('create-submit');
@@ -200,6 +201,7 @@
       image: createImage.value,
       memory_mb: Number.isNaN(mem) ? 4096 : mem,
       ports: parsePorts(createPorts.value),
+      auto_start: createAutoStart.checked,
       vars
     };
 
