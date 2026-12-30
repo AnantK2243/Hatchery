@@ -1,8 +1,6 @@
 services:
   hatchery:
-    image: ghcr.io/<owner>/hatchery:latest
-    # Or build locally from the repo root:
-    # build: ..
+    image: ghcr.io/anantk2243/hatchery:latest
     container_name: hatchery
     restart: unless-stopped
     ports:
