@@ -41,6 +41,8 @@
   const serverTitle = $('server-title');
   const serverMeta = $('server-meta');
   const stateBadge = $('server-state-badge');
+  const powerBtn = $('btn-power');
+  const restartBtn = $('btn-restart');
   const installBtn = $('install-action-btn');
   const tabButtons = document.querySelectorAll('.tab-btn[data-tab]');
 
@@ -82,9 +84,8 @@
   const deleteModalConfirm = $('delete-modal-confirm');
 
   // Wire static icons
-  $('btn-start').innerHTML = icons.play;
-  $('btn-stop').innerHTML = icons.stop;
-  $('btn-restart').innerHTML = icons.restart;
+  powerBtn.innerHTML = icons.play;
+  restartBtn.innerHTML = icons.restart;
   installBtn.innerHTML = icons.download;
   $('btn-delete').innerHTML = icons.trash;
   $('console-send-btn').innerHTML = icons.send;
@@ -104,7 +105,17 @@
 
   document.title = serverId + ' — Hatchery';
 
-  function updateInstallButtonLabel() {
+  function updateActionButtons() {
+    const running = server && server.status === 'running';
+    const installed = server && server.state === 'installed';
+    powerBtn.dataset.action = running ? 'stop' : 'start';
+    powerBtn.className = 'btn-icon ' + (running ? 'btn-danger' : 'btn-ok');
+    powerBtn.innerHTML = running ? icons.stop : icons.play;
+    powerBtn.title = running ? 'Stop' : 'Start';
+    powerBtn.setAttribute('aria-label', running ? 'Stop' : 'Start');
+    powerBtn.disabled = !running && !installed;
+    restartBtn.disabled = !running;
+
     const label = server && server.state === 'not_installed' ? 'Install' : 'Reinstall';
     installBtn.title = label;
     installBtn.setAttribute('aria-label', label);
@@ -120,7 +131,7 @@
       serverMeta.textContent = `${server.id} • ${server.egg} • ${server.dir}${ports}`;
       stateBadge.textContent = displayState(server.status);
       stateBadge.className = stateBadgeClass(server.status);
-      updateInstallButtonLabel();
+      updateActionButtons();
 
       if (prevState === 'installing' && server.state !== 'installing') loadInstallLog();
       if (prevStatus && prevStatus !== 'running' && server.status === 'running' && (!ws || ws.readyState !== WebSocket.OPEN)) {
@@ -159,6 +170,7 @@
         showError(globalError, `${action} failed: ${err.message}`);
       } finally {
         btn.disabled = false;
+        updateActionButtons();
       }
     });
   });
@@ -258,12 +270,63 @@
     lineEl.insertAdjacentHTML('beforeend', `<span style="${css}">${escaped}</span>`);
   }
 
+  function parseAnsi(s, state, onText, onNewline, holdIncomplete) {
+    const flush = (seg) => {
+      let pos = 0;
+      while (pos < seg.length) {
+        const nl = seg.indexOf('\n', pos);
+        if (nl === -1) {
+          onText(seg.slice(pos).replace(/\r/g, ''));
+          break;
+        }
+        onText(seg.slice(pos, nl).replace(/\r/g, ''));
+        onNewline();
+        pos = nl + 1;
+      }
+    };
+
+    let i = 0;
+    let start = 0;
+    while (i < s.length) {
+      if (s.charCodeAt(i) !== 0x1b) { i++; continue; }
+      if (i > start) flush(s.slice(start, i));
+      if (i + 1 >= s.length) return holdIncomplete ? s.slice(i) : '';
+      const next = s[i + 1];
+      if (next === '[') {
+        let j = i + 2;
+        while (j < s.length && !(s.charCodeAt(j) >= 0x40 && s.charCodeAt(j) <= 0x7e)) j++;
+        if (j >= s.length) return holdIncomplete ? s.slice(i) : '';
+        if (s[j] === 'm') applySGRState(state, s.slice(i + 2, j));
+        i = start = j + 1;
+      } else if (next === ']') {
+        let j = i + 2;
+        let closed = false;
+        while (j < s.length) {
+          if (s.charCodeAt(j) === 0x07) { j += 1; closed = true; break; }
+          if (s.charCodeAt(j) === 0x1b && j + 1 < s.length && s[j + 1] === '\\') { j += 2; closed = true; break; }
+          j++;
+        }
+        if (!closed) return holdIncomplete ? s.slice(i) : '';
+        i = start = j;
+      } else {
+        i = start = i + 2;
+      }
+    }
+    if (start < s.length) {
+      if (holdIncomplete && s.endsWith('\r')) {
+        flush(s.slice(start, s.length - 1));
+        return '\r';
+      }
+      flush(s.slice(start));
+    }
+    return '';
+  }
+
   function renderAnsiFragment(text) {
     const frag = document.createDocumentFragment();
     if (!text) return frag;
     const state = { bold: false, fg: null, bg: null };
     let lineEl = null;
-
     const getLine = () => {
       if (!lineEl) {
         lineEl = document.createElement('div');
@@ -272,48 +335,7 @@
       }
       return lineEl;
     };
-
-    const flush = (seg) => {
-      let pos = 0;
-      while (pos < seg.length) {
-        const nl = seg.indexOf('\n', pos);
-        if (nl === -1) {
-          appendStyledTo(getLine(), state, seg.slice(pos).replace(/\r/g, ''));
-          break;
-        }
-        appendStyledTo(getLine(), state, seg.slice(pos, nl).replace(/\r/g, ''));
-        getLine();
-        lineEl = null;
-        pos = nl + 1;
-      }
-    };
-
-    let i = 0;
-    let start = 0;
-    while (i < text.length) {
-      if (text.charCodeAt(i) !== 0x1b) { i++; continue; }
-      if (i > start) flush(text.slice(start, i));
-      if (i + 1 >= text.length) { start = text.length; break; }
-      const next = text[i + 1];
-      if (next === '[') {
-        let j = i + 2;
-        while (j < text.length && !(text.charCodeAt(j) >= 0x40 && text.charCodeAt(j) <= 0x7e)) j++;
-        if (j >= text.length) { start = text.length; break; }
-        if (text[j] === 'm') applySGRState(state, text.slice(i + 2, j));
-        i = start = j + 1;
-      } else if (next === ']') {
-        let j = i + 2;
-        while (j < text.length) {
-          if (text.charCodeAt(j) === 0x07) { j += 1; break; }
-          if (text.charCodeAt(j) === 0x1b && j + 1 < text.length && text[j + 1] === '\\') { j += 2; break; }
-          j++;
-        }
-        i = start = j;
-      } else {
-        i = start = i + 2;
-      }
-    }
-    if (start < text.length) flush(text.slice(start));
+    parseAnsi(text, state, (t) => appendStyledTo(getLine(), state, t), () => { getLine(); lineEl = null; }, false);
     return frag;
   }
 
@@ -326,11 +348,6 @@
     return currentLine;
   }
 
-  function writeStyled(text) {
-    if (!text) return;
-    appendStyledTo(ensureLine(), ansi, text);
-  }
-
   function isNearBottom(el) {
     return el.scrollHeight - el.scrollTop - el.clientHeight < 36;
   }
@@ -338,59 +355,13 @@
   function appendConsole(chunk) {
     if (!chunk) return;
     const stick = isNearBottom(consoleOut);
-    const s = rawBuffer + chunk;
-    rawBuffer = '';
-
-    let i = 0;
-    let textStart = 0;
-
-    function flush(end) {
-      if (end <= textStart) return;
-      const seg = s.slice(textStart, end);
-      let pos = 0;
-      while (pos < seg.length) {
-        const nl = seg.indexOf('\n', pos);
-        if (nl === -1) {
-          writeStyled(seg.slice(pos).replace(/\r/g, ''));
-          break;
-        }
-        writeStyled(seg.slice(pos, nl).replace(/\r/g, ''));
-        ensureLine();
-        currentLine = null;
-        pos = nl + 1;
-      }
-    }
-
-    while (i < s.length) {
-      if (s.charCodeAt(i) !== 0x1b) { i++; continue; }
-      flush(i);
-      if (i + 1 >= s.length) { rawBuffer = s.slice(i); textStart = s.length; break; }
-      const next = s[i + 1];
-      if (next === '[') {
-        let j = i + 2;
-        while (j < s.length && !(s.charCodeAt(j) >= 0x40 && s.charCodeAt(j) <= 0x7e)) j++;
-        if (j >= s.length) { rawBuffer = s.slice(i); textStart = s.length; break; }
-        if (s[j] === 'm') applySGRState(ansi, s.slice(i + 2, j));
-        i = textStart = j + 1;
-      } else if (next === ']') {
-        let j = i + 2;
-        let closed = false;
-        while (j < s.length) {
-          if (s.charCodeAt(j) === 0x07) { j += 1; closed = true; break; }
-          if (s.charCodeAt(j) === 0x1b && j + 1 < s.length && s[j + 1] === '\\') { j += 2; closed = true; break; }
-          j++;
-        }
-        if (!closed) { rawBuffer = s.slice(i); textStart = s.length; break; }
-        i = textStart = j;
-      } else {
-        i = textStart = i + 2;
-      }
-    }
-
-    if (textStart < s.length) {
-      if (s.endsWith('\r')) { flush(s.length - 1); rawBuffer = '\r'; }
-      else flush(s.length);
-    }
+    rawBuffer = parseAnsi(
+      rawBuffer + chunk,
+      ansi,
+      (t) => appendStyledTo(ensureLine(), ansi, t),
+      () => { ensureLine(); currentLine = null; },
+      true
+    );
     if (stick) consoleOut.scrollTop = consoleOut.scrollHeight;
   }
 
@@ -839,7 +810,7 @@
       installLogPre.textContent = text || 'No install log yet.';
       if (stick) installLogPre.scrollTop = installLogPre.scrollHeight;
       installLogStatus.textContent = server && server.state === 'installing'
-        ? 'Installing... (polling every 2s)'
+        ? 'Installing...'
         : 'Updated ' + new Date().toLocaleTimeString();
     } catch (err) {
       showError(globalError, 'Failed to load install log: ' + err.message);
@@ -866,7 +837,7 @@
 
         if (ev.state) {
           server.state = ev.state;
-          updateInstallButtonLabel();
+          updateActionButtons();
           if (prevState === 'installing' && server.state !== 'installing') loadInstallLog();
           prevState = server.state;
           updateInstallLogPolling();
@@ -876,6 +847,7 @@
           server.status = ev.status;
           stateBadge.textContent = displayState(server.status);
           stateBadge.className = stateBadgeClass(server.status);
+          updateActionButtons();
           if (oldStatus !== 'running' && server.status === 'running' && (!ws || ws.readyState !== WebSocket.OPEN)) {
             connectConsole();
           }

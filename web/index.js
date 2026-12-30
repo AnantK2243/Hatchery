@@ -94,6 +94,8 @@
     serversTbody.innerHTML = servers.map(srv => {
       const id = escapeHTML(srv.id);
       const href = '/server.html?id=' + encodeURIComponent(srv.id);
+      const running = srv.status === 'running';
+      const installed = srv.state === 'installed';
       const ports = Array.isArray(srv.ports) && srv.ports.length
         ? `<span class="mono">${escapeHTML(srv.ports.join(', '))}</span>`
         : '<span class="muted">—</span>';
@@ -109,9 +111,8 @@
           <td><span class="${stateBadgeClass(srv.status)}">${displayState(srv.status)}</span></td>
           <td>
             <div class="actions-cell">
-              <button type="button" class="btn-icon" data-action="start" data-id="${id}" title="Start" aria-label="Start">${icons.play}</button>
-              <button type="button" class="btn-icon" data-action="stop" data-id="${id}" title="Stop" aria-label="Stop">${icons.stop}</button>
-              <button type="button" class="btn-icon" data-action="restart" data-id="${id}" title="Restart" aria-label="Restart">${icons.restart}</button>
+              <button type="button" class="btn-icon ${running ? 'btn-danger' : 'btn-ok'}" data-action="${running ? 'stop' : 'start'}" data-id="${id}" title="${running ? 'Stop' : 'Start'}" aria-label="${running ? 'Stop' : 'Start'}"${!running && !installed ? ' disabled' : ''}>${running ? icons.stop : icons.play}</button>
+              <button type="button" class="btn-icon" data-action="restart" data-id="${id}" title="Restart" aria-label="Restart"${running ? '' : ' disabled'}>${icons.restart}</button>
               <button type="button" class="btn-icon btn-danger" data-action="delete" data-id="${id}" title="Delete" aria-label="Delete">${icons.trash}</button>
             </div>
           </td>

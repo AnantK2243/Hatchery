@@ -29,6 +29,10 @@
 
   async function apiFetch(url, options) {
     const res = await fetch(url, options);
+    if (res.status === 401 && location.pathname !== '/login.html') {
+      location.href = '/login.html';
+      throw new Error('unauthorized');
+    }
     const contentType = res.headers.get('Content-Type') || '';
     if (!res.ok) {
       let errMsg = res.status + ' ' + res.statusText;
@@ -98,8 +102,26 @@
     edit: svg('<path d="M11 4H4a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7"/><path d="M18.5 2.5a2.121 2.121 0 0 1 3 3L12 15l-4 1 1-4 9.5-9.5z"/>'),
     close: svg('<line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/>'),
     send: svg('<line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/>'),
-    chevronRight: svg('<polyline points="9 18 15 12 9 6"/>')
+    chevronRight: svg('<polyline points="9 18 15 12 9 6"/>'),
+    logout: svg('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/>')
   };
+
+  if (location.pathname !== '/login.html') {
+    const hdr = document.querySelector('header');
+    if (hdr) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'btn-icon';
+      btn.title = 'Sign out';
+      btn.setAttribute('aria-label', 'Sign out');
+      btn.innerHTML = icons.logout;
+      btn.addEventListener('click', async () => {
+        await fetch('/api/auth/logout', { method: 'POST' });
+        location.href = '/login.html';
+      });
+      hdr.appendChild(btn);
+    }
+  }
 
   window.Hatchery = {
     $,

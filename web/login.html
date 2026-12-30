@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In — Hatchery</title>
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <h1><a href="/">Hatchery</a></h1>
+    </div>
+  </header>
+
+  <main>
+    <div id="auth-error" class="banner banner-error hidden"></div>
+
+    <section class="card auth-card">
+      <div class="section-head">
+        <h2 id="auth-title">Sign In</h2>
+      </div>
+      <p id="auth-sub" class="muted text-sm mb-sm hidden"></p>
+
+      <form id="auth-form">
+        <div class="field mb-sm">
+          <label for="auth-user">Username</label>
+          <input id="auth-user" type="text" autocomplete="username" required autofocus>
+        </div>
+
+        <div class="field mb-sm">
+          <label for="auth-pass">Password</label>
+          <input id="auth-pass" type="password" autocomplete="current-password" required>
+        </div>
+
+        <div id="auth-confirm-wrap" class="field mb-sm hidden">
+          <label for="auth-confirm">Confirm Password</label>
+          <input id="auth-confirm" type="password" autocomplete="new-password">
+        </div>
+
+        <div class="form-actions">
+          <button id="auth-submit" type="submit" class="btn-primary flex-1">Sign In</button>
+        </div>
+      </form>
+    </section>
+  </main>
+
+  <script src="/common.js"></script>
+  <script src="/login.js"></script>
+</body>
+</html>

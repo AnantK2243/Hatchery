@@ -81,6 +81,15 @@ CREATE TABLE IF NOT EXISTS eggs (
 CREATE TABLE IF NOT EXISTS install_logs (
 	server_id TEXT PRIMARY KEY,
 	content TEXT NOT NULL DEFAULT ''
+);
+CREATE TABLE IF NOT EXISTS users (
+	username TEXT PRIMARY KEY,
+	password_hash TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sessions (
+	token_hash TEXT PRIMARY KEY,
+	username TEXT NOT NULL,
+	expires_at INTEGER NOT NULL
 );`
 	if _, err := db.Exec(schema); err != nil {
 		_ = db.Close()
@@ -267,4 +276,71 @@ func (w *installLogWriter) Write(p []byte) (int, error) {
 // NewInstallLogWriter returns an io.Writer that streams install output directly into SQLite.
 func (s *Store) NewInstallLogWriter(serverID string) io.Writer {
 	return &installLogWriter{st: s, serverID: serverID}
+}
+
+// --- Auth (Users & Sessions) ---
+
+// HasUser reports whether an admin user has been created.
+func (s *Store) HasUser() (bool, error) {
+	var count int
+	err := s.db.QueryRow(`SELECT COUNT(*) FROM users`).Scan(&count)
+	return count > 0, err
+}
+
+// CreateUser inserts the admin user with a bcrypt password hash.
+func (s *Store) CreateUser(username, passwordHash string) error {
+	_, err := s.db.Exec(`INSERT INTO users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
+	return err
+}
+
+// GetUserHash returns the stored password hash for username, or ErrNotFound.
+func (s *Store) GetUserHash(username string) (string, error) {
+	var hash string
+	err := s.db.QueryRow(`SELECT password_hash FROM users WHERE username = ?`, username).Scan(&hash)
+	if errors.Is(err, sql.ErrNoRows) {
+		return "", ErrNotFound
+	}
+	return hash, err
+}
+
+// CreateSession stores a hashed session token with an expiration timestamp.
+func (s *Store) CreateSession(tokenHash, username string, expiresAt time.Time) error {
+	_, _ = s.db.Exec(`DELETE FROM sessions WHERE expires_at <= ?`, time.Now().Unix())
+	_, err := s.db.Exec(
+		`INSERT INTO sessions (token_hash, username, expires_at) VALUES (?, ?, ?)`,
+		tokenHash, username, expiresAt.Unix(),
+	)
+	return err
+}
+
+// ValidSession reports whether tokenHash matches a non-expired session.
+func (s *Store) ValidSession(tokenHash string) (bool, error) {
+	var expiresAt int64
+	err := s.db.QueryRow(`SELECT expires_at FROM sessions WHERE token_hash = ?`, tokenHash).Scan(&expiresAt)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if time.Now().Unix() >= expiresAt {
+		_, _ = s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
+		return false, nil
+	}
+	return true, nil
+}
+
+// DeleteSession removes a session token.
+func (s *Store) DeleteSession(tokenHash string) error {
+	_, err := s.db.Exec(`DELETE FROM sessions WHERE token_hash = ?`, tokenHash)
+	return err
+}
+
+// ResetAuth clears all users and sessions so first-run setup can be repeated.
+func (s *Store) ResetAuth() error {
+	if _, err := s.db.Exec(`DELETE FROM sessions`); err != nil {
+		return err
+	}
+	_, err := s.db.Exec(`DELETE FROM users`)
+	return err
 }

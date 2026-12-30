@@ -67,37 +67,37 @@
           <div class="field">
             <label for="create-id">Server ID *</label>
             <input id="create-id" type="text" required pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" placeholder="atm10">
-            <span class="help">Lowercase letters, digits, hyphens (`[a-z0-9][a-z0-9-]*`).</span>
+            <span class="help">Lowercase letters, digits, hyphens (`[a-z0-9][a-z0-9-]*`)</span>
           </div>
 
           <div class="field">
             <label for="create-name">Display Name</label>
             <input id="create-name" type="text" placeholder="All The Mods 10">
-            <span class="help">Optional friendly name (defaults to ID).</span>
+            <span class="help">Optional friendly name (defaults to ID)</span>
           </div>
 
           <div class="field">
-            <label for="create-dir">Host Directory * (required absolute path)</label>
+            <label for="create-dir">Host Directory *</label>
             <input id="create-dir" type="text" required placeholder="/srv/games/atm10">
-            <span class="help">Absolute host path mounted at `/home/container` (auto-filled from Server ID).</span>
+            <span class="help">Absolute host path</span>
           </div>
 
           <div class="field">
             <label for="create-image">Docker Image *</label>
             <select id="create-image" required></select>
-            <span class="help">Container image from the selected egg.</span>
+            <span class="help">Container image from the selected egg</span>
           </div>
 
           <div class="field">
             <label for="create-memory">Memory (MB) *</label>
             <input id="create-memory" type="number" min="0" step="1" value="4096" required>
-            <span class="help">Container memory limit and `SERVER_MEMORY`.</span>
+            <span class="help">Container memory limit</span>
           </div>
 
           <div class="field">
             <label for="create-ports">Ports</label>
             <input id="create-ports" type="text" value="25565" placeholder="25565">
-            <span class="help">Comma-separated ports to publish (TCP &amp; UDP).</span>
+            <span class="help">Comma-separated ports to publish (TCP &amp; UDP)</span>
           </div>
         </div>
 

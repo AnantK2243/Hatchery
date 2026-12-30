@@ -229,6 +229,7 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, erro
 	if err := m.st.Save(srv); err != nil {
 		return store.Server{}, err
 	}
+	_ = m.d.Remove(ctx, srv.ID)
 	m.mu.Lock()
 	m.statuses[srv.ID] = "missing"
 	m.mu.Unlock()
@@ -384,6 +385,9 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 	}
 	if srv.State != "installed" {
 		return validationErr("server %q is not installed (state: %s)", id, srv.State)
+	}
+	if st, err := m.d.Inspect(ctx, id); err == nil && st == "running" {
+		return nil
 	}
 	if err := m.d.EnsureNetwork(ctx); err != nil {
 		return fmt.Errorf("ensure docker network: %w", err)

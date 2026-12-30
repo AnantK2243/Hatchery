@@ -30,7 +30,7 @@ type Entry struct {
 	IsDir   bool      `json:"is_dir"`
 }
 
-// SafePath resolves rel under root, rejecting null bytes and path traversal escapes.
+// SafePath resolves rel under root, rejecting null bytes, path traversal, and symlink escapes.
 func SafePath(root, rel string) (string, error) {
 	if strings.ContainsRune(root, '\x00') || strings.ContainsRune(rel, '\x00') {
 		return "", fmt.Errorf("%w: null byte in path", ErrInvalidPath)
@@ -45,23 +45,35 @@ func SafePath(root, rel string) (string, error) {
 	}
 
 	target := filepath.Clean(filepath.Join(root, rel))
-	if target == root {
-		return target, nil
-	}
-	relCheck, err := filepath.Rel(root, target)
-	if err != nil || relCheck == ".." || strings.HasPrefix(relCheck, ".."+string(filepath.Separator)) {
+	if !withinRoot(root, target) {
 		return "", fmt.Errorf("%w: %q escapes root", ErrInvalidPath, rel)
 	}
-	if root != "." {
-		prefix := root
-		if !strings.HasSuffix(prefix, string(filepath.Separator)) {
-			prefix += string(filepath.Separator)
+
+	// Resolve symlinks on root and the deepest existing path component to prevent symlink escapes.
+	realRoot, err := filepath.EvalSymlinks(root)
+	if err != nil {
+		realRoot = root
+	}
+	for check := target; ; check = filepath.Dir(check) {
+		if realCheck, err := filepath.EvalSymlinks(check); err == nil {
+			if !withinRoot(realRoot, realCheck) {
+				return "", fmt.Errorf("%w: %q escapes root via symlink", ErrInvalidPath, rel)
+			}
+			break
 		}
-		if !strings.HasPrefix(target, prefix) {
-			return "", fmt.Errorf("%w: %q escapes root", ErrInvalidPath, rel)
+		if check == root || check == filepath.Dir(check) {
+			break
 		}
 	}
 	return target, nil
+}
+
+func withinRoot(root, target string) bool {
+	if target == root {
+		return true
+	}
+	rel, err := filepath.Rel(root, target)
+	return err == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator))
 }
 
 // List returns entries in the directory at rel under root, sorted directories first then by name case-insensitively.
@@ -144,30 +156,17 @@ func Write(root, rel string, data []byte) error {
 // SaveUpload streams an uploaded file into relDir under root.
 // filename may include relative subdirectories (e.g. from folder uploads); path traversal is rejected.
 func SaveUpload(root, relDir, filename string, r io.Reader) (string, error) {
-	if filename == "" || strings.ContainsRune(filename, '\x00') {
+	norm := strings.TrimLeft(strings.ReplaceAll(filename, `\`, "/"), "/")
+	if norm == "" || strings.ContainsRune(norm, '\x00') {
 		return "", fmt.Errorf("%w: invalid upload filename", ErrInvalidPath)
-	}
-	norm := strings.ReplaceAll(filename, `\`, "/")
-	norm = strings.TrimLeft(norm, "/")
-	if norm == "" || norm == "." || norm == ".." {
-		return "", fmt.Errorf("%w: invalid upload filename", ErrInvalidPath)
-	}
-	for _, seg := range strings.Split(norm, "/") {
-		if seg == ".." {
-			return "", fmt.Errorf("%w: invalid upload filename", ErrInvalidPath)
-		}
 	}
 
-	relFile := filepath.FromSlash(norm)
-	target, err := SafePath(root, filepath.Join(relDir, relFile))
+	target, err := SafePath(root, filepath.Join(relDir, filepath.FromSlash(norm)))
 	if err != nil {
 		return "", err
 	}
 	if target == filepath.Clean(root) {
 		return "", fmt.Errorf("%w: invalid upload target", ErrInvalidPath)
-	}
-	if info, err := os.Stat(target); err == nil && info.IsDir() {
-		return "", fmt.Errorf("%w: target is a directory", ErrInvalidPath)
 	}
 	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
 		return "", err

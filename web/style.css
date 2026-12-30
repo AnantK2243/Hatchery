@@ -181,6 +181,17 @@ button:disabled {
   border-color: var(--accent-hover);
 }
 
+.btn-ok {
+  background: var(--ok);
+  border-color: var(--ok);
+  color: #fff;
+}
+
+.btn-ok:hover:not(:disabled) {
+  background: #268a39;
+  border-color: #268a39;
+}
+
 .btn-danger {
   background: var(--danger);
   border-color: var(--danger);
@@ -211,6 +222,7 @@ button:disabled {
 }
 
 input[type="text"],
+input[type="password"],
 input[type="number"],
 select,
 textarea {
@@ -577,4 +589,10 @@ tr.clickable-row:focus-visible { outline: 1px solid var(--accent); outline-offse
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+}
+
+.auth-card {
+  max-width: 380px;
+  width: 100%;
+  margin: 48px auto 0;
 }

@@ -31,6 +31,7 @@ func defaultDBPath() string {
 func main() {
 	dbPath := flag.String("db", defaultDBPath(), "SQLite database file path")
 	listenAddr := flag.String("listen", ":8080", "HTTP listen address")
+	resetAuth := flag.Bool("reset-auth", false, "Clear admin user and sessions, then exit")
 	flag.Parse()
 
 	st, err := store.New(*dbPath)
@@ -38,6 +39,14 @@ func main() {
 		log.Fatalf("init store: %v", err)
 	}
 	defer st.Close()
+
+	if *resetAuth {
+		if err := st.ResetAuth(); err != nil {
+			log.Fatalf("reset auth: %v", err)
+		}
+		log.Printf("cleared admin account and sessions in %s", *dbPath)
+		return
+	}
 
 	d, err := docker.New(os.Getuid(), os.Getgid())
 	if err != nil {
@@ -59,7 +68,7 @@ func main() {
 
 	srv := &http.Server{
 		Addr:              *listenAddr,
-		Handler:           mux,
+		Handler:           a.RequireAuth(mux),
 		ReadHeaderTimeout: 10 * time.Second,
 		// No WriteTimeout so large uploads, SSE, and long-lived console WebSockets are not cut off.
 	}

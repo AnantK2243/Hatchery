@@ -30,6 +30,11 @@ func New(m *servers.Manager, st *store.Store, d *docker.Client) *API {
 
 // Routes registers all API routes on mux using Go 1.22 ServeMux patterns.
 func (a *API) Routes(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/auth/status", a.authStatus)
+	mux.HandleFunc("POST /api/auth/setup", a.authSetup)
+	mux.HandleFunc("POST /api/auth/login", a.authLogin)
+	mux.HandleFunc("POST /api/auth/logout", a.authLogout)
+
 	mux.HandleFunc("GET /api/eggs", a.listEggs)
 	mux.HandleFunc("POST /api/eggs", a.uploadEgg)
 	mux.HandleFunc("GET /api/eggs/{id}", a.getEgg)

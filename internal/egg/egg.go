@@ -266,8 +266,8 @@ func (e Egg) RunAutoFill(ctx context.Context, input string) (AutoFillResult, err
 // or object filtering ("arr[type=runtime,name=java]").
 func extractJSONPath(root any, expr string) (string, bool) {
 	cur := root
-	for _, seg := range splitPath(expr) {
-		if cur == nil {
+	for _, seg := range strings.Split(expr, ".") {
+		if cur == nil || seg == "" {
 			return "", false
 		}
 		field := seg
@@ -313,39 +313,6 @@ func extractJSONPath(root any, expr string) (string, bool) {
 		}
 	}
 	return stringifyScalar(cur)
-}
-
-func splitPath(expr string) []string {
-	var parts []string
-	var cur strings.Builder
-	depth := 0
-	for _, r := range expr {
-		switch r {
-		case '[':
-			depth++
-			cur.WriteRune(r)
-		case ']':
-			if depth > 0 {
-				depth--
-			}
-			cur.WriteRune(r)
-		case '.':
-			if depth == 0 {
-				if cur.Len() > 0 {
-					parts = append(parts, cur.String())
-					cur.Reset()
-				}
-				continue
-			}
-			cur.WriteRune(r)
-		default:
-			cur.WriteRune(r)
-		}
-	}
-	if cur.Len() > 0 {
-		parts = append(parts, cur.String())
-	}
-	return parts
 }
 
 func matchesFilter(obj map[string]any, filter string) bool {

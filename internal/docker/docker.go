@@ -313,13 +313,18 @@ func (c *Client) LogsPage(ctx context.Context, id, before string, limit int) (Lo
 	if limit <= 0 {
 		limit = 200
 	}
+	tail := strconv.Itoa(limit + 1)
+	if before != "" {
+		// Docker applies Tail before Until, so older pages must scan with Tail="all".
+		tail = "all"
+	}
 	rc, err := c.cli.ContainerLogs(ctx, Name(id), container.LogsOptions{
 		ShowStdout: true,
 		ShowStderr: true,
 		Follow:     false,
 		Timestamps: true,
 		Until:      before,
-		Tail:       strconv.Itoa(limit + 1),
+		Tail:       tail,
 	})
 	if err != nil {
 		if client.IsErrNotFound(err) {
@@ -333,13 +338,17 @@ func (c *Client) LogsPage(ctx context.Context, id, before string, limit int) (Lo
 		ts   time.Time
 		text string
 	}
-	var items []lineItem
+	// Keep only the last limit+1 lines in memory while streaming.
+	capSize := limit + 1
+	ring := make([]lineItem, capSize)
+	total := 0
 	reader := bufio.NewReaderSize(rc, 64*1024)
 	for {
 		line, readErr := reader.ReadString('\n')
 		if len(line) > 0 {
 			ts, body := splitDockerTimestamp(line)
-			items = append(items, lineItem{ts: ts, text: body})
+			ring[total%capSize] = lineItem{ts: ts, text: body}
+			total++
 		}
 		if readErr != nil {
 			if readErr == io.EOF {
@@ -350,16 +359,19 @@ func (c *Client) LogsPage(ctx context.Context, id, before string, limit int) (Lo
 	}
 
 	var page LogPage
-	if len(items) > limit {
-		page.HasMore = true
-		items = items[len(items)-limit:]
-	}
-	if len(items) == 0 {
+	if total == 0 {
 		return page, nil
 	}
+	count := total
+	if total > limit {
+		page.HasMore = true
+		count = limit
+	}
+	start := total - count
 
 	var sb strings.Builder
-	for _, it := range items {
+	for i := start; i < total; i++ {
+		it := ring[i%capSize]
 		sb.WriteString(it.text)
 		if !it.ts.IsZero() {
 			if page.Oldest == "" {
