@@ -3,7 +3,7 @@ module hatchery
 go 1.26.0
 
 require (
-	github.com/coder/websocket v1.8.12
+	github.com/coder/websocket v1.8.17
 	github.com/docker/docker v27.5.1+incompatible
 	github.com/docker/go-connections v0.5.0
 	golang.org/x/crypto v0.62.0
