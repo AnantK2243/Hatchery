@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
 	"github.com/docker/go-connections/nat"
 )
@@ -61,10 +62,10 @@ func New(uid, gid int) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	if uid < 0 {
+	if uid <= 0 {
 		uid = 1000
 	}
-	if gid < 0 {
+	if gid <= 0 {
 		gid = 1000
 	}
 	c := &Client{cli: cli, uid: uid, gid: gid}
@@ -120,6 +121,12 @@ func (c *Client) serverMount(localDir, target string) mount.Mount {
 	return mount.Mount{Type: mount.TypeBind, Source: localDir, Target: target}
 }
 
+// HasImage reports whether img is already present in the local Docker image cache.
+func (c *Client) HasImage(ctx context.Context, img string) bool {
+	_, _, err := c.cli.ImageInspectWithRaw(ctx, img)
+	return err == nil
+}
+
 // EnsureNetwork ensures the shared bridge network exists.
 func (c *Client) EnsureNetwork(ctx context.Context) error {
 	_, err := c.cli.NetworkInspect(ctx, Network, network.InspectOptions{})
@@ -132,6 +139,9 @@ func (c *Client) EnsureNetwork(ctx context.Context) error {
 	_, err = c.cli.NetworkCreate(ctx, Network, network.CreateOptions{
 		Driver: "bridge",
 	})
+	if errdefs.IsConflict(err) {
+		return nil
+	}
 	return err
 }
 
@@ -270,6 +280,9 @@ func (c *Client) Start(ctx context.Context, s StartSpec) error {
 	}
 
 	_ = os.MkdirAll(s.Dir, 0o755)
+	if os.Getuid() == 0 {
+		_ = os.Lchown(s.Dir, c.uid, c.gid)
+	}
 	resp, err := c.cli.ContainerCreate(ctx, cfg, hostCfg, nil, nil, Name(s.ID))
 	if err != nil {
 		return fmt.Errorf("create container: %w", err)
@@ -280,11 +293,15 @@ func (c *Client) Start(ctx context.Context, s StartSpec) error {
 	return nil
 }
 
+func isStoppedState(state string) bool {
+	return state == "missing" || state == "exited" || state == "dead" || state == "created"
+}
+
 // Stop sends stopCmd to stdin (or SIGINT if "^C"), waits up to timeout, then falls back to ContainerStop.
 func (c *Client) Stop(ctx context.Context, id, stopCmd string, timeout time.Duration) error {
 	cname := Name(id)
 	state, err := c.Inspect(ctx, id)
-	if err != nil || state != "running" {
+	if err != nil || isStoppedState(state) {
 		return err
 	}
 
@@ -320,13 +337,31 @@ func (c *Client) Stop(ctx context.Context, id, stopCmd string, timeout time.Dura
 	return err
 }
 
-// Kill immediately force-stops a running server container with SIGKILL.
+// Kill immediately force-stops a server container with SIGKILL and waits for it to exit.
 func (c *Client) Kill(ctx context.Context, id string) error {
-	err := c.cli.ContainerKill(ctx, Name(id), "SIGKILL")
-	if err != nil && !client.IsErrNotFound(err) {
+	cname := Name(id)
+	state, err := c.Inspect(ctx, id)
+	if err != nil || isStoppedState(state) {
 		return err
 	}
-	return nil
+	if err := c.cli.ContainerKill(ctx, cname, "SIGKILL"); err != nil {
+		if client.IsErrNotFound(err) || errdefs.IsConflict(err) {
+			return nil
+		}
+		return err
+	}
+	waitCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	waitCh, errCh := c.cli.ContainerWait(waitCtx, cname, container.WaitConditionNotRunning)
+	select {
+	case <-waitCh:
+		return nil
+	case err := <-errCh:
+		if err == nil || client.IsErrNotFound(err) {
+			return nil
+		}
+		return err
+	}
 }
 
 // Remove force-removes a server container, ignoring not-found errors.
@@ -377,11 +412,17 @@ type LogPage struct {
 	HasMore bool   `json:"has_more"`
 }
 
+// MaxLogLimit is the maximum number of log lines returned per LogsPage call.
+const MaxLogLimit = 2000
+
 // LogsPage returns up to limit lines strictly before the given RFC3339Nano timestamp
 // (or the latest limit lines when before is empty), with timestamps stripped from Raw.
 func (c *Client) LogsPage(ctx context.Context, id, before string, limit int) (LogPage, error) {
 	if limit <= 0 {
 		limit = 200
+	}
+	if limit > MaxLogLimit {
+		limit = MaxLogLimit
 	}
 	tail := strconv.Itoa(limit + 1)
 	if before != "" {
@@ -499,24 +540,29 @@ type Event struct {
 
 // WatchEvents subscribes to Docker container events for Hatchery-managed containers
 // and invokes onEvent on each status transition until ctx is cancelled.
-func (c *Client) WatchEvents(ctx context.Context, onEvent func(Event)) {
+// If onReconnect is non-nil, it is called after each reconnect to re-seed status.
+func (c *Client) WatchEvents(ctx context.Context, onEvent func(Event), onReconnect func()) {
 	f := filters.NewArgs(
 		filters.Arg("type", "container"),
 		filters.Arg("label", "hatchery.id"),
 	)
+	first := true
 	for {
 		msgCh, errCh := c.cli.Events(ctx, events.ListOptions{Filters: f})
+		if !first && onReconnect != nil {
+			onReconnect()
+		}
+		first = false
 		reconnect := false
 		for !reconnect {
 			select {
 			case <-ctx.Done():
 				return
-			case err := <-errCh:
-				if err != nil && ctx.Err() == nil {
-					reconnect = true
-				} else {
+			case <-errCh:
+				if ctx.Err() != nil {
 					return
 				}
+				reconnect = true
 			case msg, ok := <-msgCh:
 				if !ok {
 					reconnect = true

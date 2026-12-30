@@ -7,12 +7,15 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"strings"
 	"time"
 
 	"golang.org/x/crypto/argon2"
+
+	"hatchery/internal/store"
 )
 
 const (
@@ -24,6 +27,17 @@ const (
 	argonThreads uint8  = 2
 	argonKeyLen  uint32 = 32
 )
+
+// dummyArgonHash is verified when a login username does not exist so timing matches a real user check.
+var dummyArgonHash = fmt.Sprintf("$argon2id$v=%d$m=%d,t=%d,p=%d$%s$%s",
+	argon2.Version, argonMemory, argonTime, argonThreads,
+	base64.RawStdEncoding.EncodeToString(make([]byte, 16)),
+	base64.RawStdEncoding.EncodeToString(make([]byte, argonKeyLen)),
+)
+
+func isHTTPS(r *http.Request) bool {
+	return r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https")
+}
 
 func hashPassword(password string) (string, error) {
 	salt := make([]byte, 16)
@@ -90,7 +104,7 @@ func (a *API) setSessionCookie(w http.ResponseWriter, r *http.Request, username 
 		Expires:  expires,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
-		Secure:   r.TLS != nil || strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https"),
+		Secure:   isHTTPS(r),
 	})
 	return nil
 }
@@ -146,6 +160,7 @@ func (a *API) authSetup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "admin account already exists")
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -164,7 +179,11 @@ func (a *API) authSetup(w http.ResponseWriter, r *http.Request) {
 		handleErr(w, err)
 		return
 	}
-	if err := a.st.CreateUser(username, hash); err != nil {
+	if err := a.st.CreateFirstUser(username, hash); err != nil {
+		if errors.Is(err, store.ErrUserExists) {
+			writeErr(w, http.StatusForbidden, "admin account already exists")
+			return
+		}
 		handleErr(w, err)
 		return
 	}
@@ -176,6 +195,7 @@ func (a *API) authSetup(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) authLogin(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 4096)
 	var req struct {
 		Username string `json:"username"`
 		Password string `json:"password"`
@@ -184,9 +204,25 @@ func (a *API) authLogin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "invalid JSON")
 		return
 	}
+	select {
+	case a.loginSem <- struct{}{}:
+		defer func() { <-a.loginSem }()
+	default:
+		writeErr(w, http.StatusTooManyRequests, "too many concurrent login attempts")
+		return
+	}
 	username := strings.TrimSpace(req.Username)
 	hash, err := a.st.GetUserHash(username)
-	if err != nil || !verifyPassword(hash, req.Password) {
+	if err != nil {
+		if !errors.Is(err, store.ErrNotFound) {
+			handleErr(w, err)
+			return
+		}
+		_ = verifyPassword(dummyArgonHash, req.Password)
+		writeErr(w, http.StatusUnauthorized, "invalid username or password")
+		return
+	}
+	if !verifyPassword(hash, req.Password) {
 		writeErr(w, http.StatusUnauthorized, "invalid username or password")
 		return
 	}
@@ -208,6 +244,7 @@ func (a *API) authLogout(w http.ResponseWriter, r *http.Request) {
 		MaxAge:   -1,
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   isHTTPS(r),
 	})
 	writeJSON(w, http.StatusOK, map[string]bool{"ok": true})
 }

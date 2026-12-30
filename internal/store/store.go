@@ -16,6 +16,9 @@ import (
 // ErrNotFound is returned when a server or egg does not exist.
 var ErrNotFound = errors.New("not found")
 
+// ErrUserExists is returned when attempting to create a second admin user.
+var ErrUserExists = errors.New("admin account already exists")
+
 // Server describes a managed game server stored in SQLite.
 type Server struct {
 	ID        string            `json:"id"`
@@ -288,10 +291,23 @@ func (s *Store) HasUser() (bool, error) {
 	return count > 0, err
 }
 
-// CreateUser inserts the admin user with an Argon2id password hash.
-func (s *Store) CreateUser(username, passwordHash string) error {
-	_, err := s.db.Exec(`INSERT INTO users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
-	return err
+// CreateFirstUser atomically inserts the initial admin user if no user exists yet.
+func (s *Store) CreateFirstUser(username, passwordHash string) error {
+	res, err := s.db.Exec(
+		`INSERT INTO users (username, password_hash) SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM users)`,
+		username, passwordHash,
+	)
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrUserExists
+	}
+	return nil
 }
 
 // GetUserHash returns the stored password hash for username, or ErrNotFound.

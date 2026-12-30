@@ -67,9 +67,8 @@ func (a *API) writeFile(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	data, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	data, ok := readLimited(w, r, files.MaxFileSize)
+	if !ok {
 		return
 	}
 	if err := files.Write(root, r.URL.Query().Get("path"), data); err != nil {

@@ -60,12 +60,39 @@ func SafePath(root, rel string) (string, error) {
 				return "", fmt.Errorf("%w: %q escapes root via symlink", ErrInvalidPath, rel)
 			}
 			break
+		} else if fi, lerr := os.Lstat(check); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return "", fmt.Errorf("%w: %q contains a dangling symlink", ErrInvalidPath, rel)
 		}
 		if check == root || check == filepath.Dir(check) {
 			break
 		}
 	}
 	return target, nil
+}
+
+// fixOwner sets ownership to 1000:1000 when Hatchery runs as root (e.g. inside Docker)
+// so non-root game containers can modify files written via the File Manager.
+func fixOwner(path string) {
+	if os.Getuid() == 0 {
+		_ = os.Lchown(path, 1000, 1000)
+	}
+}
+
+func mkdirAllOwned(root, dir string) error {
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	if os.Getuid() != 0 {
+		return nil
+	}
+	cleanRoot := filepath.Clean(root)
+	for cur := filepath.Clean(dir); cur != cleanRoot && withinRoot(cleanRoot, cur); cur = filepath.Dir(cur) {
+		fixOwner(cur)
+		if cur == filepath.Dir(cur) {
+			break
+		}
+	}
+	return nil
 }
 
 func withinRoot(root, target string) bool {
@@ -140,6 +167,9 @@ func Read(root, rel string) ([]byte, error) {
 
 // Write creates or overwrites a file at rel under root, ensuring parent directories exist.
 func Write(root, rel string, data []byte) error {
+	if len(data) > MaxFileSize {
+		return fmt.Errorf("%w: file exceeds %d bytes", ErrTooLarge, MaxFileSize)
+	}
 	target, err := SafePath(root, rel)
 	if err != nil {
 		return err
@@ -147,10 +177,14 @@ func Write(root, rel string, data []byte) error {
 	if target == filepath.Clean(root) {
 		return fmt.Errorf("%w: cannot write to root directory", ErrInvalidPath)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := mkdirAllOwned(root, filepath.Dir(target)); err != nil {
 		return err
 	}
-	return os.WriteFile(target, data, 0o644)
+	if err := os.WriteFile(target, data, 0o644); err != nil {
+		return err
+	}
+	fixOwner(target)
+	return nil
 }
 
 // SaveUpload streams an uploaded file into relDir under root.
@@ -168,7 +202,7 @@ func SaveUpload(root, relDir, filename string, r io.Reader) (string, error) {
 	if target == filepath.Clean(root) {
 		return "", fmt.Errorf("%w: invalid upload target", ErrInvalidPath)
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+	if err := mkdirAllOwned(root, filepath.Dir(target)); err != nil {
 		return "", err
 	}
 
@@ -185,6 +219,7 @@ func SaveUpload(root, relDir, filename string, r io.Reader) (string, error) {
 		_ = os.Remove(target)
 		return "", err
 	}
+	fixOwner(target)
 	return norm, nil
 }
 
@@ -275,7 +310,7 @@ func Unzip(root, rel string) (int, error) {
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(dst, 0o755); err != nil {
+			if err := mkdirAllOwned(root, dst); err != nil {
 				return count, err
 			}
 			continue
@@ -283,7 +318,7 @@ func Unzip(root, rel string) (int, error) {
 		if dst == targetDir {
 			return count, fmt.Errorf("%w: invalid zip entry %q", ErrInvalidPath, f.Name)
 		}
-		if err := extractZipFile(f, dst); err != nil {
+		if err := extractZipFile(f, root, dst); err != nil {
 			return count, err
 		}
 		count++
@@ -291,8 +326,8 @@ func Unzip(root, rel string) (int, error) {
 	return count, nil
 }
 
-func extractZipFile(f *zip.File, dst string) error {
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
+func extractZipFile(f *zip.File, root, dst string) error {
+	if err := mkdirAllOwned(root, filepath.Dir(dst)); err != nil {
 		return err
 	}
 	rc, err := f.Open()
@@ -313,7 +348,11 @@ func extractZipFile(f *zip.File, dst string) error {
 		_ = out.Close()
 		return err
 	}
-	return out.Close()
+	if err := out.Close(); err != nil {
+		return err
+	}
+	fixOwner(dst)
+	return nil
 }
 
 // Delete removes the file or directory at rel under root, refusing to delete root itself.

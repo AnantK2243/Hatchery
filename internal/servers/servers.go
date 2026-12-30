@@ -16,6 +16,7 @@ import (
 
 	"hatchery/internal/docker"
 	"hatchery/internal/egg"
+	"hatchery/internal/files"
 	"hatchery/internal/store"
 )
 
@@ -27,7 +28,10 @@ var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 // GamesDir is the root directory where all server files live.
 const GamesDir = "/srv/games"
 
-const stopTimeout = 30 * time.Second
+const (
+	stopTimeout       = 30 * time.Second
+	cachedPullTimeout = 15 * time.Second
+)
 
 // StatusEvent is pushed to SSE subscribers when a server's Docker status or install state changes.
 type StatusEvent struct {
@@ -45,6 +49,7 @@ type Manager struct {
 	mu       sync.RWMutex
 	statuses map[string]string
 	subs     map[chan StatusEvent]struct{}
+	locks    map[string]*sync.Mutex
 }
 
 // CreateReq is the payload for creating a new server.
@@ -84,30 +89,59 @@ func New(st *store.Store, d *docker.Client) *Manager {
 		d:        d,
 		statuses: make(map[string]string),
 		subs:     make(map[chan StatusEvent]struct{}),
+		locks:    make(map[string]*sync.Mutex),
 	}
 }
 
-// StartWatcher seeds the in-memory container status map once, then listens to Docker events.
-func (m *Manager) StartWatcher(ctx context.Context) {
-	if list, err := m.st.List(); err == nil {
-		for _, srv := range list {
-			if st, err := m.d.Inspect(ctx, srv.ID); err == nil {
-				m.mu.Lock()
-				m.statuses[srv.ID] = st
-				m.mu.Unlock()
-			}
+func (m *Manager) serverLock(id string) *sync.Mutex {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	l, ok := m.locks[id]
+	if !ok {
+		l = &sync.Mutex{}
+		m.locks[id] = l
+	}
+	return l
+}
+
+func (m *Manager) setStatus(id, status string) {
+	srv, err := m.st.Get(id)
+	if err != nil {
+		return
+	}
+	m.mu.Lock()
+	prev, existed := m.statuses[id]
+	m.statuses[id] = status
+	m.mu.Unlock()
+	if existed && prev == status {
+		return
+	}
+	m.broadcast(StatusEvent{ID: id, Status: status, State: srv.State})
+}
+
+func (m *Manager) seedStatuses(ctx context.Context) {
+	list, err := m.st.List()
+	if err != nil {
+		return
+	}
+	for _, srv := range list {
+		if ctx.Err() != nil {
+			return
+		}
+		if st, err := m.d.Inspect(ctx, srv.ID); err == nil {
+			m.setStatus(srv.ID, st)
 		}
 	}
-	go m.d.WatchEvents(ctx, func(ev docker.Event) {
-		m.mu.Lock()
-		m.statuses[ev.ServerID] = ev.Status
-		m.mu.Unlock()
+}
 
-		var state string
-		if srv, err := m.st.Get(ev.ServerID); err == nil {
-			state = srv.State
-		}
-		m.broadcast(StatusEvent{ID: ev.ServerID, Status: ev.Status, State: state})
+// StartWatcher seeds the in-memory container status map once, then listens to Docker events
+// and re-seeds whenever the event stream connects or reconnects.
+func (m *Manager) StartWatcher(ctx context.Context) {
+	m.seedStatuses(ctx)
+	go m.d.WatchEvents(ctx, func(ev docker.Event) {
+		m.setStatus(ev.ServerID, ev.Status)
+	}, func() {
+		m.seedStatuses(ctx)
 	})
 }
 
@@ -123,6 +157,7 @@ func (m *Manager) AutoStartAll(ctx context.Context) {
 			continue
 		}
 		go func(id string) {
+			log.Printf("autostart: starting %s", id)
 			if err := m.Start(ctx, id); err != nil {
 				log.Printf("autostart %s: %v", id, err)
 			}
@@ -182,6 +217,10 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, erro
 	if !idRe.MatchString(id) {
 		return store.Server{}, validationErr("id must match %s", idRe.String())
 	}
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
 	if _, err := m.st.Get(id); err == nil {
 		return store.Server{}, validationErr("server %q already exists", id)
 	} else if !errors.Is(err, store.ErrNotFound) {
@@ -254,6 +293,10 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, erro
 // Update modifies editable settings on an existing server manifest.
 // Changes apply on the next Start/Restart (or Reinstall for install variables).
 func (m *Manager) Update(ctx context.Context, id string, req UpdateReq) (store.Server, error) {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return store.Server{}, err
@@ -280,9 +323,16 @@ func (m *Manager) Update(ctx context.Context, id string, req UpdateReq) (store.S
 
 // Reinstall resets a server's state to installing and re-runs its egg install script in the background.
 func (m *Manager) Reinstall(ctx context.Context, id string) error {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return err
+	}
+	if srv.State == "installing" {
+		return validationErr("server %q is already installing", id)
 	}
 	_ = m.d.Stop(ctx, id, srv.StopCmd, stopTimeout)
 	_ = m.d.Remove(ctx, id)
@@ -290,7 +340,10 @@ func (m *Manager) Reinstall(ctx context.Context, id string) error {
 	if err := m.st.Save(srv); err != nil {
 		return err
 	}
-	m.broadcast(StatusEvent{ID: srv.ID, Status: m.statusOf(ctx, srv.ID), State: srv.State})
+	m.mu.Lock()
+	m.statuses[srv.ID] = "missing"
+	m.mu.Unlock()
+	m.broadcast(StatusEvent{ID: srv.ID, Status: "missing", State: srv.State})
 	go m.install(srv.ID)
 	return nil
 }
@@ -360,7 +413,7 @@ func (m *Manager) install(id string) {
 	}
 
 	if eg.HasFeature("eula") {
-		if err := os.WriteFile(filepath.Join(srv.Dir, "eula.txt"), []byte("eula=true\n"), 0o644); err != nil {
+		if err := files.Write(srv.Dir, "eula.txt", []byte("eula=true\n")); err != nil {
 			writeLine("warning: failed to write eula.txt: %v", err)
 		} else {
 			writeLine("wrote eula.txt (eula=true).")
@@ -372,6 +425,10 @@ func (m *Manager) install(id string) {
 }
 
 func (m *Manager) setState(id, state string) {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
 	srv, err := m.st.Get(id)
 	if err != nil {
 		log.Printf("setState %s: %v", id, err)
@@ -393,6 +450,13 @@ func (m *Manager) setState(id, state string) {
 
 // Start recreates and starts the Docker container for an installed server.
 func (m *Manager) Start(ctx context.Context, id string) error {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	return m.startLocked(ctx, id)
+}
+
+func (m *Manager) startLocked(ctx context.Context, id string) error {
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return err
@@ -401,13 +465,21 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		return validationErr("server %q is not installed (state: %s)", id, srv.State)
 	}
 	if st, err := m.d.Inspect(ctx, id); err == nil && st == "running" {
+		m.setStatus(srv.ID, "running")
 		return nil
 	}
 	if err := m.d.EnsureNetwork(ctx); err != nil {
 		return fmt.Errorf("ensure docker network: %w", err)
 	}
-	if err := m.d.Pull(ctx, srv.Image); err != nil {
-		log.Printf("start %s: pull %s failed (continuing with local image if present): %v", id, srv.Image, err)
+	if m.d.HasImage(ctx, srv.Image) {
+		pullCtx, cancel := context.WithTimeout(ctx, cachedPullTimeout)
+		pullErr := m.d.Pull(pullCtx, srv.Image)
+		cancel()
+		if pullErr != nil {
+			log.Printf("start %s: pull %s failed (using cached image): %v", id, srv.Image, pullErr)
+		}
+	} else if err := m.d.Pull(ctx, srv.Image); err != nil {
+		log.Printf("start %s: pull %s failed: %v", id, srv.Image, err)
 	}
 
 	vars := buildVars(srv)
@@ -427,38 +499,69 @@ func (m *Manager) Start(ctx context.Context, id string) error {
 		Ports:    srv.Ports,
 		Env:      egg.Env(vars),
 	}
-	return m.d.Start(ctx, spec)
+	if err := m.d.Start(ctx, spec); err != nil {
+		return err
+	}
+	m.setStatus(srv.ID, "running")
+	return nil
 }
 
 // Stop gracefully stops the server container.
 func (m *Manager) Stop(ctx context.Context, id string) error {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+	return m.stopLocked(ctx, id)
+}
+
+func (m *Manager) stopLocked(ctx context.Context, id string) error {
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return err
 	}
-	return m.d.Stop(ctx, srv.ID, srv.StopCmd, stopTimeout)
+	if err := m.d.Stop(ctx, srv.ID, srv.StopCmd, stopTimeout); err != nil {
+		return err
+	}
+	if st, err := m.d.Inspect(ctx, srv.ID); err == nil {
+		m.setStatus(srv.ID, st)
+	}
+	return nil
 }
 
-// Kill immediately force-stops the server container with SIGKILL.
+// Kill immediately force-stops the server container with SIGKILL without waiting on a hung Stop.
 func (m *Manager) Kill(ctx context.Context, id string) error {
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return err
 	}
-	return m.d.Kill(ctx, srv.ID)
+	if err := m.d.Kill(ctx, srv.ID); err != nil {
+		return err
+	}
+	if st, err := m.d.Inspect(ctx, srv.ID); err == nil {
+		m.setStatus(srv.ID, st)
+	}
+	return nil
 }
 
 // Restart stops then starts the server container.
 func (m *Manager) Restart(ctx context.Context, id string) error {
-	if err := m.Stop(ctx, id); err != nil {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
+	if err := m.stopLocked(ctx, id); err != nil {
 		return err
 	}
-	return m.Start(ctx, id)
+	return m.startLocked(ctx, id)
 }
 
 // Delete stops and removes the server container, manifest, and install log.
 // When deleteFiles is true, srv.Dir is also removed from disk.
 func (m *Manager) Delete(ctx context.Context, id string, deleteFiles bool) error {
+	lock := m.serverLock(id)
+	lock.Lock()
+	defer lock.Unlock()
+
 	srv, err := m.st.Get(id)
 	if err != nil {
 		return err

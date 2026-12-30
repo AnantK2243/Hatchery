@@ -16,16 +16,19 @@ import (
 	"hatchery/internal/store"
 )
 
+const maxEggSize = 2 << 20 // 2 MB
+
 // API serves Hatchery's HTTP REST and WebSocket endpoints.
 type API struct {
-	m  *servers.Manager
-	st *store.Store
-	d  *docker.Client
+	m        *servers.Manager
+	st       *store.Store
+	d        *docker.Client
+	loginSem chan struct{}
 }
 
 // New creates an API handler set.
 func New(m *servers.Manager, st *store.Store, d *docker.Client) *API {
-	return &API{m: m, st: st, d: d}
+	return &API{m: m, st: st, d: d, loginSem: make(chan struct{}, 2)}
 }
 
 // Routes registers all API routes on mux using Go 1.22 ServeMux patterns.
@@ -105,13 +108,28 @@ func (a *API) listEggs(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, eggs)
 }
 
+func readLimited(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	data, err := io.ReadAll(r.Body)
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeErr(w, http.StatusRequestEntityTooLarge, "request body too large")
+			return nil, false
+		}
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return nil, false
+	}
+	return data, true
+}
+
 func (a *API) uploadEgg(w http.ResponseWriter, r *http.Request) {
 	var (
 		filename string
 		data     []byte
-		err      error
 	)
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "multipart/form-data") {
+		r.Body = http.MaxBytesReader(w, r.Body, maxEggSize+64*1024)
 		f, hdr, err := r.FormFile("file")
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, "missing \"file\" form field")
@@ -119,16 +137,19 @@ func (a *API) uploadEgg(w http.ResponseWriter, r *http.Request) {
 		}
 		defer f.Close()
 		filename = hdr.Filename
-		data, err = io.ReadAll(f)
+		data, err = io.ReadAll(io.LimitReader(f, maxEggSize+1))
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
 			return
 		}
+		if len(data) > maxEggSize {
+			writeErr(w, http.StatusRequestEntityTooLarge, "egg exceeds 2 MB limit")
+			return
+		}
 	} else {
 		filename = r.URL.Query().Get("name")
-		data, err = io.ReadAll(r.Body)
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
+		var ok bool
+		if data, ok = readLimited(w, r, maxEggSize); !ok {
 			return
 		}
 	}
@@ -157,9 +178,8 @@ func (a *API) getEgg(w http.ResponseWriter, r *http.Request) {
 
 func (a *API) updateEgg(w http.ResponseWriter, r *http.Request) {
 	id := r.PathValue("id")
-	data, err := io.ReadAll(r.Body)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
+	data, ok := readLimited(w, r, maxEggSize)
+	if !ok {
 		return
 	}
 	parsed, err := egg.ValidateAndSlug(id, data)
@@ -195,6 +215,7 @@ func (a *API) autoFillEgg(w http.ResponseWriter, r *http.Request) {
 		handleErr(w, err)
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var body struct {
 		Input string `json:"input"`
 	}
@@ -220,6 +241,7 @@ func (a *API) listServers(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) createServer(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req servers.CreateReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -243,6 +265,7 @@ func (a *API) getServer(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *API) updateServer(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	var req servers.UpdateReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
@@ -318,7 +341,7 @@ func (a *API) getInstallLog(w http.ResponseWriter, r *http.Request) {
 func (a *API) getServerLogs(w http.ResponseWriter, r *http.Request) {
 	limit := 200
 	if n, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && n > 0 {
-		limit = n
+		limit = min(n, docker.MaxLogLimit)
 	}
 	page, err := a.d.LogsPage(r.Context(), r.PathValue("id"), r.URL.Query().Get("before"), limit)
 	if err != nil {

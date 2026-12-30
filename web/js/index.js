@@ -5,7 +5,8 @@
 
   let servers = [];
   let eggs = [];
-  let loadingServers = false;
+  let loadServersPromise = null;
+  let reloadServersQueued = false;
   let pendingDeleteId = null;
 
   const globalError = $('global-error');
@@ -72,18 +73,29 @@
   tabButtons.forEach(btn => btn.addEventListener('click', () => switchTab(btn.dataset.tab)));
 
   // --- Servers ---
-  async function loadServers() {
-    if (loadingServers) return;
-    loadingServers = true;
-    try {
-      servers = await apiFetch('/api/servers');
-      showError(globalError, '');
-      renderServers();
-    } catch (err) {
-      showError(globalError, 'Failed to load servers: ' + err.message);
-    } finally {
-      loadingServers = false;
+  function loadServers() {
+    if (loadServersPromise) {
+      reloadServersQueued = true;
+      return loadServersPromise;
     }
+    loadServersPromise = (async () => {
+      try {
+        do {
+          reloadServersQueued = false;
+          try {
+            servers = await apiFetch('/api/servers');
+            showError(globalError, '');
+            renderServers();
+          } catch (err) {
+            showError(globalError, 'Failed to load servers: ' + err.message);
+          }
+        } while (reloadServersQueued);
+      } finally {
+        reloadServersQueued = false;
+        loadServersPromise = null;
+      }
+    })();
+    return loadServersPromise;
   }
 
   function renderServers() {
@@ -324,9 +336,6 @@
 
     const id = btn.dataset.deleteEgg;
     if (!confirm(`Delete egg "${id}.json"? Existing servers are unaffected.`)) return;
-    if (action === 'kill') {
-      if (!confirm(`Force stop "${id}"? This kills the process immediately without saving.`)) return;
-    }
 
     btn.disabled = true;
     showError(globalError, '');

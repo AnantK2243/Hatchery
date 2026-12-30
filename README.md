@@ -2,7 +2,7 @@
 
 A lightweight, single-binary Docker-based game server manager.
 
-Hatchery runs Pterodactyl/Pelican egg JSONs using a local Docker daemon without external Wings daemon, database server, or seperate frontend build step.
+Hatchery runs Pterodactyl/Pelican egg JSONs using a local Docker daemon without external Wings daemon, database server, or separate frontend build step.
 
 ## Features
 
@@ -12,7 +12,7 @@ Hatchery runs Pterodactyl/Pelican egg JSONs using a local Docker daemon without 
 - **File manager** — browse, edit, delete, unzip archives, upload files or entire folders, and download files or folders as `.zip`.
 - **Single-file SQLite storage** — stores servers, eggs, install logs, and auth in one database file.
 - **Admin authentication** — first-run admin setup with Argon2id password hashing and `HttpOnly` session cookies.
-- **Real-time status** — watches Docker events and pushes state updates to the UI via Server-Sent Events.
+- **Real-time status & lifecycle** — watches Docker events via Server-Sent Events, with graceful stop, force stop (SIGKILL), and optional per-server auto-start on boot.
 
 ## Quick Start (Docker Compose)
 
@@ -71,7 +71,7 @@ docker compose -f examples/compose.yaml run --rm hatchery -db /data/hatchery.db 
 
 Hatchery uses standard Pterodactyl/Pelican egg JSON files:
 
-- **Install scripts** run inside `scripts.installation.container` with `/srv/games/<id>` mounted at `/mnt/server`, then `chown` files back to Hatchery's UID/GID.
+- **Install scripts** run inside `scripts.installation.container` with `/srv/games/<id>` mounted at `/mnt/server`, then `chown` files back to UID/GID `1000:1000` (or Hatchery's UID/GID on bare metal).
 - **Startup commands** render `{{VAR}}` placeholders and run inside the selected Docker image with `/srv/games/<id>` mounted at `/home/container`.
 - **`config.files`** automatically patches `properties`, `ini`, `json`, and `file` configs before container start.
 - **`auto_fill`** (optional Hatchery extension) lets an egg parse a pasted URL (such as a modpack download link), query a JSON API, and populate server fields automatically. See [`examples/egg-ftb-server.json`](examples/egg-ftb-server.json) for an example.

@@ -7,9 +7,12 @@ import (
 	"flag"
 	"io/fs"
 	"log"
+	"net"
 	"net/http"
 	"os"
+	"os/signal"
 	"path/filepath"
+	"syscall"
 	"time"
 
 	"hatchery/internal/api"
@@ -53,9 +56,12 @@ func main() {
 		log.Fatalf("init docker client: %v", err)
 	}
 
+	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
 	mgr := servers.New(st, d)
-	mgr.StartWatcher(context.Background())
-	mgr.AutoStartAll(context.Background())
+	mgr.StartWatcher(ctx)
+	mgr.AutoStartAll(ctx)
 	a := api.New(mgr, st, d)
 
 	mux := http.NewServeMux()
@@ -71,10 +77,24 @@ func main() {
 		Addr:              *listenAddr,
 		Handler:           a.RequireAuth(mux),
 		ReadHeaderTimeout: 10 * time.Second,
+		BaseContext:       func(net.Listener) context.Context { return ctx },
 		// No WriteTimeout so large uploads, SSE, and long-lived console WebSockets are not cut off.
 	}
+	shutdownDone := make(chan struct{})
+	go func() {
+		defer close(shutdownDone)
+		<-ctx.Done()
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+		if err := srv.Shutdown(shutdownCtx); err != nil {
+			log.Printf("http shutdown: %v", err)
+		}
+	}()
+
 	log.Printf("hatchery listening on %s (db: %s)", *listenAddr, *dbPath)
 	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 		log.Fatalf("http server: %v", err)
 	}
+	stop()
+	<-shutdownDone
 }
