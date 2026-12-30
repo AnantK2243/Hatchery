@@ -1,0 +1,86 @@
+{
+  "name": "FTB Server",
+  "author": "runemaster580@gmail.com",
+  "description": "Install and run Feed The Beast modpacks via the FTB API.",
+  "features": [
+    "eula"
+  ],
+  "auto_fill": {
+    "label": "FTB Download Link",
+    "placeholder": "https://api.feed-the-beast.com/v1/modpacks/public/modpack/<pack_id>/<version>/server/<platform>",
+    "pattern": "^https://api\\.feed-the-beast\\.com/v1/modpacks/public/modpack/(?P<pack_id>\\d+)(?:/(?P<version_id>\\d+))?(?:/server/(?:linux|arm/linux))?$",
+    "fetch": [
+      {
+        "url": "https://api.feed-the-beast.com/v1/modpacks/public/modpack/{{pack_id}}",
+        "extract": {
+          "name": "name",
+          "?version_id": "versions[-1].id"
+        }
+      },
+      {
+        "url": "https://api.feed-the-beast.com/v1/modpacks/public/modpack/{{pack_id}}/{{version_id}}",
+        "extract": {
+          "version_name": "name",
+          "java_raw": "targets[type=runtime,name=java].version",
+          "mc_version": "targets[type=game,name=minecraft].version",
+          "memory_mb": "specs.recommended"
+        }
+      }
+    ],
+    "extract_regex": {
+      "java_major": {
+        "from": "java_raw",
+        "pattern": "^(?:1\\.)?(\\d+)"
+      }
+    },
+    "name": "{{name}}",
+    "memory_mb": "{{memory_mb}}",
+    "image_match": "java_{{java_major}}",
+    "vars": {
+      "FTB_MODPACK_ID": "{{pack_id}}",
+      "FTB_MODPACK_VERSION_ID": "{{version_id}}"
+    },
+    "summary": "Pack {{pack_id}} • Version {{version_id}} ({{version_name}}) • Java {{java_major}} • MC {{mc_version}} • RAM {{memory_mb}} MB"
+  },
+  "docker_images": {
+    "Java 21": "ghcr.io/pterodactyl/yolks:java_21",
+    "Java 17": "ghcr.io/pterodactyl/yolks:java_17",
+    "Java 8": "ghcr.io/pterodactyl/yolks:java_8",
+    "Java 25": "ghcr.io/pterodactyl/yolks:java_25"
+  },
+  "startup": "java $( [[ -f log4jfix/Log4jPatcher.jar ]] && printf %s \"-javaagent:log4jfix/Log4jPatcher.jar \" ) -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true $( [[ ! -f unix_args.txt ]] && printf %s \"-jar start-server.jar\" || printf %s \"@unix_args.txt\" )",
+  "config": {
+    "stop": "stop",
+    "files": {
+      "server.properties": {
+        "parser": "properties",
+        "find": {
+          "server-ip": "0.0.0.0",
+          "server-port": "{{server.build.default.port}}",
+          "query.port": "{{server.build.default.port}}"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "installation": {
+      "container": "eclipse-temurin:8-jdk-jammy",
+      "entrypoint": "bash",
+      "script": "#!/bin/bash\nset -e\nmkdir -p /mnt/server\ncd /mnt/server\n\ncommand -v curl >/dev/null || (apt-get update && apt-get install -y curl)\n\nARCH=$([ \"$(uname -m)\" = \"x86_64\" ] && echo \"linux\" || echo \"arm/linux\")\necho \"ModpackID: ${FTB_MODPACK_ID} VersionID: ${FTB_MODPACK_VERSION_ID:-latest} Arch: ${ARCH}\"\n\ncurl -Ls \"https://api.feed-the-beast.com/v1/modpacks/public/modpack/0/0/server/${ARCH}\" -o serversetup\nchmod +x ./serversetup\n\nrm -rf libraries/net/minecraftforge/forge libraries/net/neoforged/forge libraries/net/neoforged/neoforge log4jfix/\nrm -f unix_args.txt\n\n./serversetup -pack \"${FTB_MODPACK_ID}\" $([ -n \"${FTB_MODPACK_VERSION_ID}\" ] && echo \"-version ${FTB_MODPACK_VERSION_ID}\") -no-colours -no-java -auto -force\n\nif compgen -G \"libraries/net/minecraftforge/forge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/minecraftforge/forge/*/unix_args.txt unix_args.txt\nelif compgen -G \"libraries/net/neoforged/forge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/neoforged/forge/*/unix_args.txt unix_args.txt\nelif compgen -G \"libraries/net/neoforged/neoforge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/neoforged/neoforge/*/unix_args.txt unix_args.txt\nfi\n\nif compgen -G \"log4jfix/Log4jPatcher-*.jar\" >/dev/null; then\n    ln -sf log4jfix/Log4jPatcher-*.jar log4jfix/Log4jPatcher.jar\nfi\n\nif compgen -G \"forge-*.jar\" >/dev/null; then\n    mv -f forge-*.jar start-server.jar\nelif compgen -G \"fabric-*.jar\" >/dev/null; then\n    mv -f fabric-*.jar start-server.jar\nfi\n\nrm -f serversetup run.bat run.sh\necho \"Finished installing FTB modpack\"\n"
+    }
+  },
+  "variables": [
+    {
+      "name": "FTB Modpack ID",
+      "description": "Numeric FTB modpack ID (e.g. 130).",
+      "env_variable": "FTB_MODPACK_ID",
+      "default_value": ""
+    },
+    {
+      "name": "FTB Pack Version ID",
+      "description": "Numeric FTB version ID (leave blank for latest).",
+      "env_variable": "FTB_MODPACK_VERSION_ID",
+      "default_value": ""
+    }
+  ]
+}

@@ -128,7 +128,7 @@
       serverTitle.textContent = server.name || server.id;
       document.title = (server.name || server.id) + ' — Hatchery';
       const ports = Array.isArray(server.ports) && server.ports.length ? ' • ports: ' + server.ports.join(', ') : '';
-      serverMeta.textContent = `${server.id} • ${server.egg} • ${server.dir}${ports}`;
+      serverMeta.textContent = `${server.id} • ${server.egg}${ports}`;
       stateBadge.textContent = displayState(server.status);
       stateBadge.className = stateBadgeClass(server.status);
       updateActionButtons();

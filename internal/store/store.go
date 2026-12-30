@@ -287,7 +287,7 @@ func (s *Store) HasUser() (bool, error) {
 	return count > 0, err
 }
 
-// CreateUser inserts the admin user with a bcrypt password hash.
+// CreateUser inserts the admin user with an Argon2id password hash.
 func (s *Store) CreateUser(username, passwordHash string) error {
 	_, err := s.db.Exec(`INSERT INTO users (username, password_hash) VALUES (?, ?)`, username, passwordHash)
 	return err

@@ -1,0 +1,49 @@
+{
+  "name": "CurseForge Server Pack (Zip)",
+  "author": "contact@chromozone.dev",
+  "description": "Upload a CurseForge server pack .zip in the Files tab, then click Install to extract and run it.",
+  "features": [
+    "eula"
+  ],
+  "docker_images": {
+    "Java 21": "ghcr.io/pterodactyl/yolks:java_21",
+    "Java 17": "ghcr.io/pterodactyl/yolks:java_17",
+    "Java 8": "ghcr.io/pterodactyl/yolks:java_8",
+    "Java 25": "ghcr.io/pterodactyl/yolks:java_25"
+  },
+  "startup": "if [ -n \"{{SERVER_JARFILE}}\" ]; then java $( [ -f user_jvm_args.txt ] && printf %s \"@user_jvm_args.txt \" ) -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true -jar \"{{SERVER_JARFILE}}\" nogui; elif [ -f unix_args.txt ]; then java $( [ -f user_jvm_args.txt ] && printf %s \"@user_jvm_args.txt \" ) -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true @unix_args.txt nogui; elif [ -f .serverjar ]; then java $( [ -f user_jvm_args.txt ] && printf %s \"@user_jvm_args.txt \" ) -Xms128M -XX:MaxRAMPercentage=95.0 -Dterminal.jline=false -Dterminal.ansi=true -jar \"$(cat .serverjar)\" nogui; elif [ -f startserver.sh ]; then bash startserver.sh; elif [ -f start.sh ]; then bash start.sh; else echo \"No unix_args.txt, server jar, or start script found. Upload a server pack .zip and click Install.\"; exit 1; fi",
+  "config": {
+    "stop": "stop",
+    "files": {
+      "server.properties": {
+        "parser": "properties",
+        "find": {
+          "server-ip": "0.0.0.0",
+          "server-port": "{{server.build.default.port}}",
+          "query.port": "{{server.build.default.port}}"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "installation": {
+      "container": "eclipse-temurin:21-jdk-jammy",
+      "entrypoint": "bash",
+      "script": "#!/bin/bash\nset -e\nmkdir -p /mnt/server\ncd /mnt/server\n\ncommand -v unzip >/dev/null || (apt-get update && apt-get install -y unzip)\n\nZIP_FILE=\"${SERVER_ZIP}\"\nif [ -z \"${ZIP_FILE}\" ]; then\n    shopt -s nullglob\n    ZIPS=(*.zip)\n    shopt -u nullglob\n    if [ ${#ZIPS[@]} -eq 0 ]; then\n        echo \"ERROR: No .zip file found in /mnt/server. Upload your CurseForge server pack .zip in the Files tab first, then click Install.\"\n        exit 1\n    fi\n    ZIP_FILE=\"${ZIPS[0]}\"\nfi\n\nif [ ! -f \"${ZIP_FILE}\" ]; then\n    echo \"ERROR: Zip file '${ZIP_FILE}' not found in /mnt/server.\"\n    exit 1\nfi\n\necho \"Extracting ${ZIP_FILE}...\"\nTMPDIR=/mnt/server/.hatchery-unpack\nrm -rf \"${TMPDIR}\"\nmkdir -p \"${TMPDIR}\"\nunzip -q -o \"${ZIP_FILE}\" -d \"${TMPDIR}\"\n\nshopt -s dotglob nullglob\nENTRIES=(\"${TMPDIR}\"/*)\nif [ ${#ENTRIES[@]} -eq 1 ] && [ -d \"${ENTRIES[0]}\" ]; then\n    cp -a \"${ENTRIES[0]}\"/* /mnt/server/\nelse\n    cp -a \"${TMPDIR}\"/* /mnt/server/\nfi\nshopt -u dotglob nullglob\nrm -rf \"${TMPDIR}\" \"${ZIP_FILE}\"\n\nrm -f unix_args.txt .serverjar\n\n# If a Forge/NeoForge installer jar is present and libraries aren't installed yet, run it.\nif ! compgen -G \"libraries/net/*/*/*/unix_args.txt\" >/dev/null; then\n    for inst in neoforge-*-installer.jar forge-*-installer.jar; do\n        if [ -f \"$inst\" ]; then\n            echo \"Running installer ${inst}...\"\n            java -jar \"$inst\" --installServer\n            rm -f \"$inst\" \"${inst}.log\"\n            break\n        fi\n    done\nfi\n\n# Detect startup target: unix_args.txt (Forge/NeoForge 1.17+) or server jar.\nif compgen -G \"libraries/net/neoforged/neoforge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/neoforged/neoforge/*/unix_args.txt unix_args.txt\nelif compgen -G \"libraries/net/neoforged/forge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/neoforged/forge/*/unix_args.txt unix_args.txt\nelif compgen -G \"libraries/net/minecraftforge/forge/*/unix_args.txt\" >/dev/null; then\n    ln -sf libraries/net/minecraftforge/forge/*/unix_args.txt unix_args.txt\nelse\n    for jar in fabric-server-launch.jar quilt-server-launch.jar forge-*.jar server.jar; do\n        if [ -f \"$jar\" ]; then\n            echo \"$jar\" > .serverjar\n            break\n        fi\n    done\nfi\n\n[ -f startserver.sh ] && chmod +x startserver.sh\n[ -f start.sh ] && chmod +x start.sh\n\necho \"Finished installing CurseForge server pack.\"\n"
+    }
+  },
+  "variables": [
+    {
+      "name": "Server Pack Zip",
+      "description": "Filename of the uploaded .zip in the server folder (leave blank to auto-detect).",
+      "env_variable": "SERVER_ZIP",
+      "default_value": ""
+    },
+    {
+      "name": "Server Jar Override",
+      "description": "Optional jar filename to launch directly (leave blank to auto-detect unix_args.txt / server jar / start script).",
+      "env_variable": "SERVER_JARFILE",
+      "default_value": ""
+    }
+  ]
+}

@@ -16,6 +16,7 @@ import (
 	"github.com/docker/docker/api/types/events"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
@@ -36,9 +37,11 @@ func installName(id string) string {
 
 // Client is a thin wrapper around the Docker Engine SDK.
 type Client struct {
-	cli *client.Client
-	uid int
-	gid int
+	cli          *client.Client
+	uid          int
+	gid          int
+	gamesVolume  string // Docker named volume mounted at /srv/games, if running in Docker
+	hostGamesDir string // Host bind-mount path for /srv/games, if running in Docker
 }
 
 // StartSpec describes the container configuration for starting a server.
@@ -58,7 +61,63 @@ func New(uid, gid int) (*Client, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Client{cli: cli, uid: uid, gid: gid}, nil
+	if uid < 0 {
+		uid = 1000
+	}
+	if gid < 0 {
+		gid = 1000
+	}
+	c := &Client{cli: cli, uid: uid, gid: gid}
+	c.detectSelfGamesMount()
+	return c, nil
+}
+
+// detectSelfGamesMount inspects our own container (when running in Docker) so sibling
+// game containers automatically inherit the same named volume or host bind mount for /srv/games.
+func (c *Client) detectSelfGamesMount() {
+	hostname, err := os.Hostname()
+	if err != nil || hostname == "" {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	info, err := c.cli.ContainerInspect(ctx, hostname)
+	if err != nil {
+		return
+	}
+	for _, m := range info.Mounts {
+		if filepath.Clean(m.Destination) != "/srv/games" {
+			continue
+		}
+		if m.Type == mount.TypeVolume && m.Name != "" {
+			c.gamesVolume = m.Name
+		} else if m.Type == mount.TypeBind && m.Source != "" {
+			c.hostGamesDir = filepath.Clean(m.Source)
+		}
+		return
+	}
+}
+
+// serverMount builds the Docker mount for a server's /srv/games/<id> directory.
+func (c *Client) serverMount(localDir, target string) mount.Mount {
+	if rel, err := filepath.Rel("/srv/games", localDir); err == nil && !strings.HasPrefix(rel, "..") {
+		if c.gamesVolume != "" {
+			return mount.Mount{
+				Type:          mount.TypeVolume,
+				Source:        c.gamesVolume,
+				Target:        target,
+				VolumeOptions: &mount.VolumeOptions{Subpath: rel},
+			}
+		}
+		if c.hostGamesDir != "" {
+			return mount.Mount{
+				Type:   mount.TypeBind,
+				Source: filepath.Join(c.hostGamesDir, rel),
+				Target: target,
+			}
+		}
+	}
+	return mount.Mount{Type: mount.TypeBind, Source: localDir, Target: target}
 }
 
 // EnsureNetwork ensures the shared bridge network exists.
@@ -93,6 +152,7 @@ func (c *Client) RunInstall(ctx context.Context, id, img, entrypoint, script, di
 	cname := installName(id)
 	_ = c.cli.ContainerRemove(ctx, cname, container.RemoveOptions{Force: true})
 
+	_ = os.MkdirAll(dir, 0o755)
 	scriptPath := filepath.Join(dir, ".hatchery-install.sh")
 	normalized := strings.ReplaceAll(script, "\r\n", "\n")
 	normalized = strings.ReplaceAll(normalized, "\r", "")
@@ -116,7 +176,7 @@ func (c *Client) RunInstall(ctx context.Context, id, img, entrypoint, script, di
 		Labels:     map[string]string{"hatchery.id": id, "hatchery.install": "true"},
 	}
 	hostCfg := &container.HostConfig{
-		Binds: []string{dir + ":/mnt/server"},
+		Mounts: []mount.Mount{c.serverMount(dir, "/mnt/server")},
 	}
 
 	resp, err := c.cli.ContainerCreate(ctx, cfg, hostCfg, nil, nil, cname)
@@ -203,12 +263,13 @@ func (c *Client) Start(ctx context.Context, s StartSpec) error {
 		ExposedPorts: exposed,
 	}
 	hostCfg := &container.HostConfig{
-		Binds:        []string{s.Dir + ":/home/container"},
+		Mounts:       []mount.Mount{c.serverMount(s.Dir, "/home/container")},
 		Resources:    resources,
 		NetworkMode:  container.NetworkMode(Network),
 		PortBindings: bindings,
 	}
 
+	_ = os.MkdirAll(s.Dir, 0o755)
 	resp, err := c.cli.ContainerCreate(ctx, cfg, hostCfg, nil, nil, Name(s.ID))
 	if err != nil {
 		return fmt.Errorf("create container: %w", err)

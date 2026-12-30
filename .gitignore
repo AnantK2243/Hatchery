@@ -1,9 +1,6 @@
 # Compiled binary
 /hatchery
 
-# Eggs
-eggs/*
-
 # Local SQLite database files
 *.db
 *.db-journal

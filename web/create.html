@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Create Server — Hatchery</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <header>
@@ -66,20 +66,14 @@
         <div class="form-grid">
           <div class="field">
             <label for="create-id">Server ID *</label>
-            <input id="create-id" type="text" required pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32" placeholder="atm10">
+            <input id="create-id" type="text" required pattern="[a-z0-9][a-z0-9-]{0,31}" maxlength="32">
             <span class="help">Lowercase letters, digits, hyphens (`[a-z0-9][a-z0-9-]*`)</span>
           </div>
 
           <div class="field">
             <label for="create-name">Display Name</label>
-            <input id="create-name" type="text" placeholder="All The Mods 10">
+            <input id="create-name" type="text">
             <span class="help">Optional friendly name (defaults to ID)</span>
-          </div>
-
-          <div class="field">
-            <label for="create-dir">Host Directory *</label>
-            <input id="create-dir" type="text" required placeholder="/srv/games/atm10">
-            <span class="help">Absolute host path</span>
           </div>
 
           <div class="field">
@@ -114,7 +108,7 @@
     </section>
   </main>
 
-  <script src="/common.js"></script>
-  <script src="/create.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/create.js"></script>
 </body>
 </html>

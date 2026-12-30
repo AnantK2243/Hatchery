@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Hatchery</title>
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="/css/style.css">
 </head>
 <body>
   <header>
@@ -37,14 +37,13 @@
               <tr>
                 <th>Name / ID</th>
                 <th>Egg</th>
-                <th>Install Dir</th>
                 <th>Ports</th>
                 <th>State</th>
                 <th>Actions</th>
               </tr>
             </thead>
             <tbody id="servers-tbody">
-              <tr><td colspan="6" class="empty-cell">Loading servers...</td></tr>
+              <tr><td colspan="5" class="empty-cell">Loading servers...</td></tr>
             </tbody>
           </table>
         </div>
@@ -101,7 +100,7 @@
       <p class="muted text-sm">Stops and removes its Docker container and manifest.</p>
       <label class="modal-check">
         <input id="delete-modal-files" type="checkbox">
-        <span>Also delete host directory <code id="delete-modal-dir" class="mono"></code> from disk (irreversible)</span>
+        <span>Also delete server files (<code id="delete-modal-dir" class="mono"></code>) from disk (irreversible)</span>
       </label>
       <div class="modal-actions">
         <button id="delete-modal-cancel" type="button">Cancel</button>
@@ -110,7 +109,7 @@
     </div>
   </div>
 
-  <script src="/common.js"></script>
-  <script src="/index.js"></script>
+  <script src="/js/common.js"></script>
+  <script src="/js/index.js"></script>
 </body>
 </html>

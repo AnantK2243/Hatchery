@@ -1,0 +1,17 @@
+services:
+  hatchery:
+    image: ghcr.io/<owner>/hatchery:latest
+    # Or build locally from the repo root:
+    # build: ..
+    container_name: hatchery
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - hatchery-data:/data
+      - hatchery-games:/srv/games
+
+volumes:
+  hatchery-data:
+  hatchery-games:

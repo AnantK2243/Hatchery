@@ -88,7 +88,7 @@
 
   function renderServers() {
     if (!servers.length) {
-      serversTbody.innerHTML = '<tr><td colspan="6" class="empty-cell"><div class="empty-state-title">No servers yet</div><div class="empty-state-sub">Click "Create Server" to deploy your first server.</div></td></tr>';
+      serversTbody.innerHTML = '<tr><td colspan="5" class="empty-cell"><div class="empty-state-title">No servers yet</div><div class="empty-state-sub">Click "Create Server" to deploy your first server.</div></td></tr>';
       return;
     }
     serversTbody.innerHTML = servers.map(srv => {
@@ -106,7 +106,6 @@
             <div class="mono muted text-sm">${id}</div>
           </td>
           <td class="mono">${escapeHTML(srv.egg)}</td>
-          <td class="mono">${escapeHTML(srv.dir)}</td>
           <td>${ports}</td>
           <td><span class="${stateBadgeClass(srv.status)}">${displayState(srv.status)}</span></td>
           <td>

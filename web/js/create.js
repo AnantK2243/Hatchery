@@ -5,7 +5,6 @@
 
   let eggs = [];
   let selectedEgg = null;
-  let dirManuallyEdited = false;
 
   const createError = $('create-error');
   const stepEgg = $('step-egg');
@@ -18,7 +17,6 @@
   const autoFillStatus = $('autofill-status');
   const createId = $('create-id');
   const createName = $('create-name');
-  const createDir = $('create-dir');
   const createImage = $('create-image');
   const createMemory = $('create-memory');
   const createPorts = $('create-ports');
@@ -27,15 +25,8 @@
   const createSubmit = $('create-submit');
   const createBusy = $('create-busy');
 
-  function syncDirFromId() {
-    const id = createId.value.trim();
-    createDir.placeholder = id ? `/srv/games/${id}` : '/srv/games/atm10';
-    if (!dirManuallyEdited) createDir.value = id ? `/srv/games/${id}` : '';
-  }
-
-  createId.addEventListener('input', syncDirFromId);
-  createDir.addEventListener('input', () => {
-    dirManuallyEdited = createDir.value.trim() !== '';
+  createId.addEventListener('input', () => {
+    createName.placeholder = createId.value.trim() || '';
   });
 
   async function loadEggs(preselectId) {
@@ -171,7 +162,7 @@
         const slug = info.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 32);
         if (slug) {
           createId.value = slug;
-          syncDirFromId();
+          createName.placeholder = slug;
         }
       }
       autoFillStatus.textContent = info.summary ? 'Auto-filled: ' + info.summary : 'Auto-filled.';
@@ -207,7 +198,6 @@
       name: createName.value.trim(),
       egg: selectedEgg.id,
       image: createImage.value,
-      dir: createDir.value.trim(),
       memory_mb: Number.isNaN(mem) ? 4096 : mem,
       ports: parsePorts(createPorts.value),
       vars

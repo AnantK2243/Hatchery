@@ -1,0 +1,93 @@
+{
+  "name": "Terraria Vanilla",
+  "author": "iamkubi@gmail.com",
+  "description": "Dig, fight, explore, build! Nothing is impossible in this action-packed adventure game.",
+  "docker_images": {
+    "Debian": "ghcr.io/pterodactyl/yolks:debian_bookworm"
+  },
+  "startup": "./TerrariaServer.bin.x86_64 -config serverconfig.txt",
+  "config": {
+    "stop": "exit",
+    "files": {
+      "serverconfig.txt": {
+        "parser": "properties",
+        "find": {
+          "worldpath": "/home/container/saves/Worlds",
+          "worldname": "{{server.build.env.WORLD_NAME}}",
+          "world": "/home/container/saves/Worlds/{{server.build.env.WORLD_NAME}}.wld",
+          "difficulty": "{{server.build.env.WORLD_DIFFICULTY}}",
+          "autocreate": "{{server.build.env.WORLD_SIZE}}",
+          "port": "{{server.build.default.port}}",
+          "maxplayers": "{{server.build.env.MAX_PLAYERS}}",
+          "motd": "{{server.build.env.SERVER_MOTD}}",
+          "seed": "{{server.build.env.WORLD_SEED}}",
+          "password": "{{server.build.env.PASSWORD}}",
+          "npcstream": "{{server.build.env.NPCSTREAM}}"
+        }
+      }
+    }
+  },
+  "scripts": {
+    "installation": {
+      "container": "debian:bookworm-slim",
+      "entrypoint": "bash",
+      "script": "#!/bin/bash\nset -e\nmkdir -p /mnt/server\ncd /mnt/server\n\napt-get update\napt-get install -y curl unzip\n\nVER=$(echo \"${TERRARIA_VERSION}\" | tr -d '.')\nif [ -z \"${VER}\" ] || [ \"${VER}\" = \"latest\" ]; then\n    ZIP_NAME=$(curl -fsSL https://terraria.org/api/get/dedicated-servers-names | grep -oE 'terraria-server-[0-9]+\\.zip' | head -n 1)\n    VER=$(echo \"${ZIP_NAME}\" | sed -E 's/terraria-server-([0-9]+)\\.zip/\\1/')\nelse\n    ZIP_NAME=\"terraria-server-${VER}.zip\"\nfi\n\ncurl -fsSL \"https://terraria.org/api/download/pc-dedicated-server/${ZIP_NAME}\" -o \"${ZIP_NAME}\"\nunzip -q -o \"${ZIP_NAME}\"\ncp -R \"${VER}/Linux/\"* ./\nchmod +x TerrariaServer.bin.x86_64\nrm -rf \"${ZIP_NAME}\" \"${VER}\"\n\ncat <<EOF > serverconfig.txt\nworldpath=/home/container/saves/Worlds\nworldname=world\nworld=/home/container/saves/Worlds/world.wld\ndifficulty=3\nautocreate=1\nport=7777\nmaxplayers=8\nEOF\n\nmkdir -p /mnt/server/saves/Worlds\necho \"Install complete\"\n"
+    }
+  },
+  "variables": [
+    {
+      "name": "Terraria Version",
+      "description": "Terraria version (e.g. 1.4.4.9, 1449, or latest).",
+      "env_variable": "TERRARIA_VERSION",
+      "default_value": "latest"
+    },
+    {
+      "name": "World Name",
+      "description": "The name for the world file.",
+      "env_variable": "WORLD_NAME",
+      "default_value": "world"
+    },
+    {
+      "name": "Max Players",
+      "description": "The maximum number of players a server will hold.",
+      "env_variable": "MAX_PLAYERS",
+      "default_value": "8"
+    },
+    {
+      "name": "World Size",
+      "description": "1 (small), 2 (medium), 3 (large).",
+      "env_variable": "WORLD_SIZE",
+      "default_value": "1"
+    },
+    {
+      "name": "Difficulty",
+      "description": "0 (normal), 1 (expert), 2 (master), 3 (journey).",
+      "env_variable": "WORLD_DIFFICULTY",
+      "default_value": "0"
+    },
+    {
+      "name": "MOTD",
+      "description": "Server message of the day.",
+      "env_variable": "SERVER_MOTD",
+      "default_value": "Welcome!"
+    },
+    {
+      "name": "World Seed",
+      "description": "Seed to use when creating the world.",
+      "env_variable": "WORLD_SEED",
+      "default_value": ""
+    },
+    {
+      "name": "Password",
+      "description": "Server password (leave blank for none).",
+      "env_variable": "PASSWORD",
+      "default_value": ""
+    },
+    {
+      "name": "NPCStream",
+      "description": "Reduces enemy skipping at higher bandwidth. Lower = less skipping; 0 is off.",
+      "env_variable": "NPCSTREAM",
+      "default_value": "0"
+    }
+  ]
+}

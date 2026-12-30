@@ -24,6 +24,9 @@ var ErrValidation = errors.New("validation error")
 
 var idRe = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{0,31}$`)
 
+// GamesDir is the root directory where all server files live.
+const GamesDir = "/srv/games"
+
 const stopTimeout = 30 * time.Second
 
 // StatusEvent is pushed to SSE subscribers when a server's Docker status or install state changes.
@@ -50,7 +53,6 @@ type CreateReq struct {
 	Name     string            `json:"name"`
 	Egg      string            `json:"egg"`
 	Image    string            `json:"image"`
-	Dir      string            `json:"dir"`
 	MemoryMB int               `json:"memory_mb"`
 	Ports    []int             `json:"ports"`
 	Vars     map[string]string `json:"vars"`
@@ -153,8 +155,7 @@ func validationErr(format string, args ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{ErrValidation}, args...)...)
 }
 
-// Create validates req, persists the server manifest, and launches installation in the background.
-// TODO: guard concurrent lifecycle operations per server ID with a mutex map.
+// Create validates req and persists a new server manifest in not_installed state.
 func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, error) {
 	id := strings.TrimSpace(req.ID)
 	if !idRe.MatchString(id) {
@@ -166,17 +167,7 @@ func (m *Manager) Create(ctx context.Context, req CreateReq) (store.Server, erro
 		return store.Server{}, err
 	}
 
-	rawDir := strings.TrimSpace(req.Dir)
-	if rawDir == "" {
-		return store.Server{}, validationErr("host directory (dir) is required")
-	}
-	if !filepath.IsAbs(rawDir) {
-		return store.Server{}, validationErr("host directory (dir) must be an absolute path")
-	}
-	dir := filepath.Clean(rawDir)
-	if dir == "/" {
-		return store.Server{}, validationErr("host directory (dir) cannot be /")
-	}
+	dir := filepath.Join(GamesDir, id)
 
 	rawEgg, err := m.st.GetEgg(req.Egg)
 	if err != nil {
